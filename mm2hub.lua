@@ -4,6 +4,113 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService     = game:GetService("TweenService")
 local lp = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
+
+-- Executor compatibility layer: Fluxus / KRNL / Arceus X / Delta.
+-- Detect capabilities instead of assuming every executor exposes the same globals.
+local COMPAT = (function()
+    local function getValue(name)
+        local value
+        if type(getgenv) == "function" then
+            local ok, env = pcall(getgenv)
+            if ok and type(env) == "table" then pcall(function() value = env[name] end) end
+        end
+        if value == nil then pcall(function() value = _G[name] end) end
+        return value
+    end
+    local function getFunction(name)
+        local value = getValue(name)
+        return type(value) == "function" and value or nil
+    end
+    local function getNested(rootName, key)
+        local root = getValue(rootName)
+        if type(root) == "table" and type(root[key]) == "function" then
+            return root[key], root
+        end
+        return nil, root
+    end
+
+    local requestFn = getFunction("request") or getFunction("http_request")
+    local requestOwner
+    if not requestFn then requestFn, requestOwner = getNested("syn", "request") end
+    if not requestFn then requestFn, requestOwner = getNested("http", "request") end
+    if not requestFn then requestFn, requestOwner = getNested("fluxus", "request") end
+
+    local api = {
+        writefile = getFunction("writefile"),
+        readfile = getFunction("readfile"),
+        isfile = getFunction("isfile"),
+        getcustomasset = getFunction("getcustomasset") or getFunction("getsynasset"),
+        gethui = getFunction("gethui"),
+        loadstring = getFunction("loadstring"),
+        hookmetamethod = getFunction("hookmetamethod"),
+        getnamecallmethod = getFunction("getnamecallmethod"),
+        firesignal = getFunction("firesignal"),
+        getconnections = getFunction("getconnections"),
+        requestAvailable = requestFn ~= nil,
+    }
+
+    local rawFireTouch = getFunction("firetouchinterest")
+    if rawFireTouch then
+        api.firetouchinterest = function(partA, partB, stateValue)
+            local ok = pcall(rawFireTouch, partA, partB, stateValue)
+            return ok
+        end
+    end
+
+    api.executorName = "Unknown"
+    for _, detectorName in ipairs({"identifyexecutor", "getexecutorname"}) do
+        local detector = getFunction(detectorName)
+        if detector then
+            local ok, name = pcall(detector)
+            if ok and type(name) == "string" and name ~= "" then
+                api.executorName = name
+                break
+            end
+        end
+    end
+
+    function api.httpGet(url)
+        local requestError
+        if requestFn then
+            local options = {Url = url, Method = "GET"}
+            local ok, response = pcall(requestFn, options)
+            if not ok and requestOwner then
+                ok, response = pcall(requestFn, requestOwner, options)
+            end
+            if ok then
+                if type(response) == "string" then return true, response end
+                if type(response) == "table" then
+                    local body = response.Body or response.body or response.ResponseBody
+                    local code = tonumber(response.StatusCode or response.Status or response.status_code)
+                    if type(body) == "string" and (not code or code < 400)
+                        and response.Success ~= false then
+                        return true, body
+                    end
+                    requestError = "HTTP " .. tostring(code or "error")
+                else
+                    requestError = "empty HTTP response"
+                end
+            else
+                requestError = tostring(response)
+            end
+        end
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if ok then return true, body end
+        return false, requestError or tostring(body)
+    end
+
+    function api.report()
+        local httpMode = api.requestAvailable and "request" or "GameHttpGet fallback"
+        local function mark(value) return value and "OK" or "N/A" end
+        return string.format("%s | HTTP:%s T:%s F:%s A:%s H:%s",
+            api.executorName, httpMode, mark(api.firetouchinterest ~= nil),
+            mark(api.writefile ~= nil and api.readfile ~= nil),
+            mark(api.writefile ~= nil and api.getcustomasset ~= nil),
+            mark(api.hookmetamethod ~= nil and api.getnamecallmethod ~= nil))
+    end
+    return api
+end)()
+
 local LANGUAGE = "RU"
 local TRANSLATIONS = {
     EN = {
@@ -19,6 +126,7 @@ local TRANSLATIONS = {
         ["Выбрать игрока"] = "Select player", ["Лоадер"] = "Loader", ["Защита"] = "Protection", ["Голосование"] = "Voting",
         ["Отладка"] = "Debug", ["Меню"] = "Menu", ["Градиенты"] = "Gradients", ["Картинка"] = "Image",
         ["Галерея с сайта"] = "Website gallery", ["Своя ссылка"] = "Custom URL", ["Настройки"] = "Settings",
+        ["Совместимость"] = "Compatibility", ["Проверить executor / API"] = "Check executor / API",
         ["Kill Aura (нужен нож)"] = "Kill Aura (knife required)", ["Авто подбор пистолета"] = "Auto-pickup gun",
         ["Аимбот (камера → цель)"] = "Aimbot (camera → target)", ["Аим только по ПКМ"] = "Aim only while right-clicking",
         ["Цель: только убийца"] = "Target: murderer only", ["Авто-выстрел"] = "Auto-shoot",
@@ -71,6 +179,7 @@ local TRANSLATIONS = {
         ["Выбрать игрока"] = "Spieler auswählen", ["Лоадер"] = "Loader", ["Защита"] = "Schutz", ["Голосование"] = "Abstimmung",
         ["Отладка"] = "Debug", ["Меню"] = "Menü", ["Градиенты"] = "Verläufe", ["Картинка"] = "Bild",
         ["Галерея с сайта"] = "Website-Galerie", ["Своя ссылка"] = "Eigene URL", ["Настройки"] = "Einstellungen",
+        ["Совместимость"] = "Kompatibilität", ["Проверить executor / API"] = "Executor / API prüfen",
         ["Kill Aura (нужен нож)"] = "Kill-Aura (Messer erforderlich)", ["Авто подбор пистолета"] = "Pistole automatisch aufheben",
         ["Аимбот (камера → цель)"] = "Aimbot (Kamera → Ziel)", ["Аим только по ПКМ"] = "Zielen nur mit rechter Maustaste",
         ["Цель: только убийца"] = "Ziel: nur Mörder", ["Авто-выстрел"] = "Automatisch schießen",
@@ -170,7 +279,7 @@ local cfg = {
 local function fetchWithTimeout(url, timeout)
     local done, ok, result = false, false, nil
     task.spawn(function()
-        ok, result = pcall(function() return game:HttpGet(url) end)
+        ok, result = COMPAT.httpGet(url)
         done = true
     end)
     local waited = 0
@@ -208,13 +317,16 @@ end
 local HttpService = game:GetService("HttpService")
 local SAVE_FILE = "MM2Hub_settings.json"
 local function saveSettings()
-    if not writefile then return false end
-    return (pcall(function() writefile(SAVE_FILE, HttpService:JSONEncode(cfg)) end))
+    if not COMPAT.writefile then return false end
+    local ok = pcall(function() COMPAT.writefile(SAVE_FILE, HttpService:JSONEncode(cfg)) end)
+    return ok
 end
 local function loadSettings()
-    if not (isfile and readfile and isfile(SAVE_FILE)) then return end
+    if not (COMPAT.isfile and COMPAT.readfile) then return end
+    local existsOK, exists = pcall(COMPAT.isfile, SAVE_FILE)
+    if not existsOK or not exists then return end
     pcall(function()
-        local data = HttpService:JSONDecode(readfile(SAVE_FILE))
+        local data = HttpService:JSONDecode(COMPAT.readfile(SAVE_FILE))
         for k, v in pairs(data) do
             if cfg[k] ~= nil and type(cfg[k]) == type(v) then cfg[k] = v end
         end
@@ -257,7 +369,20 @@ local DIM    = Color3.fromRGB(150, 150, 170)
 local gui = Instance.new("ScreenGui")
 gui.Name = "MM2HubV3"
 gui.ResetOnSpawn = false
-gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+local guiParent
+if COMPAT.gethui then
+    local ok, result = pcall(COMPAT.gethui)
+    if ok then guiParent = result end
+end
+if not guiParent then
+    local ok, result = pcall(function() return game:GetService("CoreGui") end)
+    if ok then guiParent = result end
+end
+local parentOK = false
+if guiParent then parentOK = pcall(function() gui.Parent = guiParent end) end
+if not parentOK then
+    gui.Parent = lp:WaitForChild("PlayerGui")
+end
 gui.DisplayOrder = 9999
 local espFolder = Instance.new("Folder")
 espFolder.Name = "ESP"
@@ -642,9 +767,9 @@ local function killAuraTick()
             and (t.Position - myHRP.Position).Magnitude <= cfg.killRange then
             knife:Activate()
             local handle = knife:FindFirstChild("Handle")
-            if firetouchinterest and handle then
-                firetouchinterest(t, handle, 0)
-                firetouchinterest(t, handle, 1)
+            if COMPAT.firetouchinterest and handle then
+                COMPAT.firetouchinterest(t, handle, 0)
+                COMPAT.firetouchinterest(t, handle, 1)
             end
         end
     end
@@ -652,9 +777,9 @@ end
 local function autoGunTick()
     local myHRP = getHRP()
     local drop = workspace:FindFirstChild("GunDrop", true)
-    if myHRP and drop and drop:IsA("BasePart") and firetouchinterest then
-        firetouchinterest(myHRP, drop, 0)
-        firetouchinterest(myHRP, drop, 1)
+    if myHRP and drop and drop:IsA("BasePart") and COMPAT.firetouchinterest then
+        COMPAT.firetouchinterest(myHRP, drop, 0)
+        COMPAT.firetouchinterest(myHRP, drop, 1)
     end
 end
 local function setNoclip(v)
@@ -1024,7 +1149,7 @@ local function nearestCoin(fromPos, ignoredUntil)
     return best, total, bestContainer, #containers, available
 end
 local function touchCoinParts(coin)
-    if type(firetouchinterest) ~= "function" then return false end
+    if type(COMPAT.firetouchinterest) ~= "function" then return false end
     local character = lp.Character
     if not character then return false end
     local names = {
@@ -1036,8 +1161,8 @@ local function touchCoinParts(coin)
         local part = character:FindFirstChild(name)
         if part and part:IsA("BasePart") then
             local ok = pcall(function()
-                firetouchinterest(part, coin, 0)
-                firetouchinterest(part, coin, 1)
+                COMPAT.firetouchinterest(part, coin, 0)
+                COMPAT.firetouchinterest(part, coin, 1)
             end)
             fired = fired or ok
         end
@@ -1136,10 +1261,10 @@ local function startFarm()
                         math.max(cfg.farmSpeed, 1), thisRun, FARM_ROTATION)
                 end
                 if state.farm and farmRunId == thisRun and drop.Parent
-                    and type(firetouchinterest) == "function" then
+                    and type(COMPAT.firetouchinterest) == "function" then
                     pcall(function()
-                        firetouchinterest(hrp, drop, 0)
-                        firetouchinterest(hrp, drop, 1)
+                        COMPAT.firetouchinterest(hrp, drop, 0)
+                        COMPAT.firetouchinterest(hrp, drop, 1)
                     end)
                 end
                 task.wait(0.12)
@@ -1392,9 +1517,9 @@ local function grabGunOnce()
         return
     end
     local back = hrp.CFrame
-    if firetouchinterest then
-        firetouchinterest(hrp, drop, 0)
-        firetouchinterest(hrp, drop, 1)
+    if COMPAT.firetouchinterest then
+        COMPAT.firetouchinterest(hrp, drop, 0)
+        COMPAT.firetouchinterest(hrp, drop, 1)
     end
     task.wait(0.2)
     if not findTool(lp, "Gun") then
@@ -1492,19 +1617,27 @@ local kickHooked = false
 local function setAntiKick(v)
     state.antiKick = v
     if not v then return end
-    if not (hookmetamethod and getnamecallmethod) then
+    if not (COMPAT.hookmetamethod and COMPAT.getnamecallmethod) then
+        state.antiKick = false
         setStatus("✖ Executor не поддерживает hookmetamethod", Color3.fromRGB(228, 96, 106))
         return
     end
     if kickHooked then return end
-    kickHooked = true
     local old
-    old = hookmetamethod(game, "__namecall", function(self, ...)
-        if state.antiKick and self == lp and getnamecallmethod():lower() == "kick" then
-            return
-        end
-        return old(self, ...)
+    local ok, result = pcall(function()
+        return COMPAT.hookmetamethod(game, "__namecall", function(self, ...)
+            if state.antiKick and self == lp and COMPAT.getnamecallmethod():lower() == "kick" then
+                return
+            end
+            return old(self, ...)
+        end)
     end)
+    if not ok or type(result) ~= "function" then
+        state.antiKick = false
+        setStatus("✖ Не удалось установить anti-kick hook", Color3.fromRGB(228, 96, 106))
+        return
+    end
+    old, kickHooked = result, true
 end
 local function setAntiAfk(v)
     state.antiAfk = v
@@ -1535,15 +1668,18 @@ local function looksLikeVote(o)
 end
 local function pressButton(btn)
     local ok = false
-    if firesignal then
-        ok = pcall(firesignal, btn.MouseButton1Click)
-        pcall(firesignal, btn.Activated)
+    if COMPAT.firesignal then
+        ok = pcall(COMPAT.firesignal, btn.MouseButton1Click)
+        pcall(COMPAT.firesignal, btn.Activated)
     end
-    if not ok and getconnections then
-        for _, c in ipairs(getconnections(btn.MouseButton1Click)) do
-            pcall(function() c:Fire() end)
+    if not ok and COMPAT.getconnections then
+        local got, connections = pcall(COMPAT.getconnections, btn.MouseButton1Click)
+        if got and type(connections) == "table" then
+            for _, c in ipairs(connections) do
+                pcall(function() c:Fire() end)
+            end
+            ok = #connections > 0
         end
-        ok = true
     end
     return ok
 end
@@ -1771,6 +1907,10 @@ addButton(pFling, "↻  Обновить список игроков", refreshPl
 keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
 keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
 refreshPlayers()
+addSection(pMisc, "Совместимость")
+addButton(pMisc, "Проверить executor / API", function()
+    setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
+end, ACCENT)
 addSection(pMisc, "Лоадер")
 local runBtn
 local busy = false
@@ -1789,8 +1929,12 @@ runBtn = addButton(pMisc, "▶  Запустить внешний лоадер",
             setStatus("✖ Скачивание: " .. tostring(body), Color3.fromRGB(228, 96, 106))
             runBtn.Text = tr("▶  Повторить"); busy = false; return
         end
+        if not COMPAT.loadstring then
+            setStatus("✖ Executor не поддерживает loadstring", Color3.fromRGB(228, 96, 106))
+            runBtn.Text = tr("▶  Повторить"); busy = false; return
+        end
         setStatus("2/3 Компилирую (" .. #body .. " байт)...", Color3.fromRGB(232, 176, 78))
-        local chunk, err = loadstring(body)
+        local chunk, err = COMPAT.loadstring(body)
         if not chunk then
             setStatus("✖ Компиляция: " .. tostring(err), Color3.fromRGB(228, 96, 106))
             runBtn.Text = tr("▶  Повторить"); busy = false; return
@@ -1838,14 +1982,26 @@ addSection(pMisc, "Отладка")
 local spyOn, oldNC = false, nil
 addToggle(pMisc, "Шпион remote (вывод в F9)", false, function(v)
     spyOn = v
-    if v and hookmetamethod and not oldNC then
-        oldNC = hookmetamethod(game, "__namecall", function(self, ...)
-            local m = getnamecallmethod()
-            if spyOn and (m == "FireServer" or m == "InvokeServer") then
-                warn("[SPY]", m, self:GetFullName(), ...)
-            end
-            return oldNC(self, ...)
+    if v and COMPAT.hookmetamethod and COMPAT.getnamecallmethod and not oldNC then
+        local old
+        local ok, result = pcall(function()
+            return COMPAT.hookmetamethod(game, "__namecall", function(self, ...)
+                local m = COMPAT.getnamecallmethod()
+                if spyOn and (m == "FireServer" or m == "InvokeServer") then
+                    warn("[SPY]", m, self:GetFullName(), ...)
+                end
+                return old(self, ...)
+            end)
         end)
+        if ok and type(result) == "function" then
+            old, oldNC = result, result
+        else
+            spyOn = false
+            setStatus("✖ Executor не смог установить remote-spy hook", Color3.fromRGB(228, 96, 106))
+        end
+    elseif v then
+        spyOn = false
+        setStatus("✖ Executor не поддерживает remote-spy hook", Color3.fromRGB(228, 96, 106))
     end
 end)
 addSection(pMisc, "Меню")
@@ -2206,7 +2362,7 @@ local function setBgImage(asset)
 end
 local bgCounter = 0
 local function downloadAsset(url)
-    if not (writefile and getcustomasset) then
+    if not (COMPAT.writefile and COMPAT.getcustomasset) then
         return nil, "executor без writefile/getcustomasset"
     end
     local ok, data = fetchWithTimeout(url, 20)
@@ -2221,9 +2377,9 @@ local function downloadAsset(url)
     end
     bgCounter += 1
     local name = "MM2Hub_bg_" .. bgCounter .. "." .. ext
-    local wok = pcall(writefile, name, data)
+    local wok = pcall(COMPAT.writefile, name, data)
     if not wok then return nil, "не удалось записать файл" end
-    local aok, asset = pcall(getcustomasset, name)
+    local aok, asset = pcall(COMPAT.getcustomasset, name)
     if not aok or not asset then return nil, "getcustomasset не сработал" end
     return asset
 end

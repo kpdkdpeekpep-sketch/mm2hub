@@ -1,16 +1,3 @@
---[[
-MM2 HUB — GitHub Combined Build
-Upload this file to:
-  kpdkdpeekpep-sketch/mm2hub  ->  main/mm2hub.lua
-
-Run in your Roblox executor with:
-  loadstring(game:HttpGet("https://raw.githubusercontent.com/kpdkdpeekpep-sketch/mm2hub/main/mm2hub.lua"))()
-
-The executor compatibility layer and optional in-hub HTTP loader are included below.
-This is one self-contained script; do not run the companion loader from inside this file.
-]]
-
-local function __MM2HubMain()
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -254,6 +241,24 @@ do -- переводы новых строк
     for k, v in pairs(extraEN) do TRANSLATIONS.EN[k] = v end
     for k, v in pairs(extraDE) do TRANSLATIONS.DE[k] = v end
 end
+do -- переводы: флинг и меню
+    local en = {
+        ["Поиск игрока…"] = "Search player…", ["Флинг"] = "Fling",
+        ["🎯  Флинг выбранного"] = "🎯  Fling selected", ["Луп-флинг выбранного"] = "Loop-fling selected",
+        ["Сила флинга"] = "Fling power", ["Размер меню (%)"] = "Menu size (%)",
+        ["Прозрачность меню (%)"] = "Menu opacity (%)",
+        ["✖ Сначала выбери игрока в списке"] = "✖ Select a player in the list first",
+    }
+    local de = {
+        ["Поиск игрока…"] = "Spieler suchen…", ["Флинг"] = "Fling",
+        ["🎯  Флинг выбранного"] = "🎯  Ausgewählten wegschleudern", ["Луп-флинг выбранного"] = "Dauer-Fling auf Auswahl",
+        ["Сила флинга"] = "Fling-Stärke", ["Размер меню (%)"] = "Menügröße (%)",
+        ["Прозрачность меню (%)"] = "Menütransparenz (%)",
+        ["✖ Сначала выбери игрока в списке"] = "✖ Zuerst einen Spieler in der Liste wählen",
+    }
+    for k, v in pairs(en) do TRANSLATIONS.EN[k] = v end
+    for k, v in pairs(de) do TRANSLATIONS.DE[k] = v end
+end
 local STATUS_PREFIXES = {
     EN = {
         ["Фарм: монет на карте — "] = "Farm: coins on map — ",
@@ -297,6 +302,9 @@ local cfg = {
     walkSpeed = 16,
     jumpPower = 50,
     flingTime = 1.2,
+    flingPower = 10,   -- сила флинга (×10 000)
+    uiScale    = 100,  -- размер меню, %
+    uiAlpha    = 22,   -- прозрачность окна, %
     fov        = 200,   -- радиус захвата от центра экрана, px
     smooth     = 35,    -- плавность аима 1-100 (100 = мгновенно)
     predict    = 8,     -- упреждение, ×0.01 c
@@ -386,7 +394,7 @@ local state = {
     aim=false, aimHold=false, aimKillerOnly=true, autoShoot=false, wallbang=false,
     farm=false,
     speedGlitch=false, flyUp=false, flyDown=false, troll=false,
-    antiFling=false, antiKick=false, antiAfk=false, autoVote=false, touchFling=false,
+    antiFling=false, antiKick=false, antiAfk=false, autoVote=false, touchFling=false, loopFling=false,
 }
 local conns, flyObjs = {}, {}
 local flinging = false
@@ -814,6 +822,12 @@ local function createTab(name, icon)
     bar.Parent = btn
     corner(bar, 2)
     tabs[name] = {btn = btn, page = page, bar = bar}
+    btn.MouseEnter:Connect(function()
+        if not page.Visible then tween(btn, 0.12, {BackgroundTransparency = 0.75}) end
+    end)
+    btn.MouseLeave:Connect(function()
+        if not page.Visible then tween(btn, 0.12, {BackgroundTransparency = 1}) end
+    end)
     btn.MouseButton1Click:Connect(function()
         for _, t in pairs(tabs) do
             t.page.Visible = false
@@ -1187,9 +1201,10 @@ local function flingPlayer(target, duration)
         local vel = tHRP.AssemblyLinearVelocity
         local jitter = Vector3.new(math.random(-10, 10) / 10, 0, math.random(-10, 10) / 10)
         hrp.CFrame = tHRP.CFrame + vel * 0.12 + jitter
-        hrp.AssemblyAngularVelocity = Vector3.new(0, 1e5, 0)
+        local P = cfg.flingPower * 1e4
+        hrp.AssemblyAngularVelocity = Vector3.new(0, P, 0)
         hrp.AssemblyLinearVelocity = Vector3.new(
-            math.random(-1, 1) * 1e5, 1e5, math.random(-1, 1) * 1e5)
+            math.random(-1, 1) * P, P, math.random(-1, 1) * P)
     end)
     activeFlingStop = function()
         finished = true
@@ -2137,6 +2152,7 @@ end)
 addSection(pFling, "Быстрый флинг")
 addSlider(pFling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
     function(v) cfg.flingTime = v / 10 end)
+addSlider(pFling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
 addButton(pFling, "🌀  Флинг шерифа", function()
     safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
 end)
@@ -2159,34 +2175,151 @@ addButton(pFling, "💥  Флинг всех", function()
     end)
 end, Color3.fromRGB(150, 60, 80))
 addSection(pFling, "Выбрать игрока")
+local fl = {selected = nil, filter = "", cards = {}}
+do
+    local search = Instance.new("TextBox")
+    search.Size = UDim2.new(1, 0, 0, 32)
+    search.BackgroundColor3 = ITEM
+    search.TextColor3 = TEXT
+    search.PlaceholderColor3 = DIM
+    search.PlaceholderText = tr("Поиск игрока…")
+    search.Text = ""
+    search.ClearTextOnFocus = false
+    search.Font = Enum.Font.Gotham
+    search.TextSize = 13
+    search.Parent = pFling
+    corner(search, 8)
+    search:GetPropertyChangedSignal("Text"):Connect(function()
+        fl.filter = search.Text
+        if fl.refresh then fl.refresh() end
+    end)
+end
+addButton(pFling, "🎯  Флинг выбранного", function()
+    local t = fl.selected
+    if not (t and t.Parent) then
+        setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
+        return
+    end
+    safeFling(function() return t end, t.Name, setStatus)
+end, ACCENT)
+fl.loopUI = addToggle(pFling, "Луп-флинг выбранного", false, function(v)
+    state.loopFling = v
+    if not v then return end
+    if not (fl.selected and fl.selected.Parent) then
+        state.loopFling = false
+        fl.loopUI(false, true)
+        setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
+        return
+    end
+    task.spawn(function()
+        while state.loopFling and not hubClosed do
+            local t = fl.selected
+            if t and t.Parent and getHRP(t) and not flinging then
+                flinging = true
+                setStatus("Флинг → " .. t.Name)
+                flingPlayer(t, cfg.flingTime)
+                flinging = false
+            end
+            task.wait(0.35)
+        end
+    end)
+end)
 local playerListFrame = Instance.new("Frame")
 playerListFrame.Size = UDim2.new(1, 0, 0, 0)
 playerListFrame.AutomaticSize = Enum.AutomaticSize.Y
 playerListFrame.BackgroundTransparency = 1
 playerListFrame.Parent = pFling
 local plLayout = Instance.new("UIListLayout", playerListFrame)
-plLayout.Padding = UDim.new(0, 4)
+plLayout.Padding = UDim.new(0, 5)
 local function refreshPlayers()
     for _, c in ipairs(playerListFrame:GetChildren()) do
-        if c:IsA("TextButton") then c:Destroy() end
+        if c:IsA("GuiObject") then c:Destroy() end
     end
+    fl.cards = {}
+    if fl.selected and not fl.selected.Parent then fl.selected = nil end
+    local q = fl.filter:lower()
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= lp then
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(1, 0, 0, 30)
-            b.BackgroundColor3 = ITEM
-            b.Font = Enum.Font.Gotham
-            b.TextSize = 12
-            b.TextColor3 = TEXT
-            b.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
-            b.Parent = playerListFrame
-            corner(b, 7)
-            b.MouseButton1Click:Connect(function()
+        if p ~= lp and (q == "" or p.Name:lower():find(q, 1, true)
+            or p.DisplayName:lower():find(q, 1, true)) then
+            local isSel = fl.selected == p
+            local role = roleOf(p)
+            local card = Instance.new("TextButton")
+            card.Size = UDim2.new(1, 0, 0, 46)
+            card.BackgroundColor3 = ITEM
+            card.Text = ""
+            card.AutoButtonColor = false
+            card.Parent = playerListFrame
+            corner(card, 9)
+            local cs = Instance.new("UIStroke")
+            cs.Color = isSel and ACCENT or Color3.new(1, 1, 1)
+            cs.Thickness = isSel and 1.6 or 1
+            cs.Transparency = isSel and 0.1 or 0.88
+            cs.Parent = card
+            local av = Instance.new("ImageLabel")
+            av.Position = UDim2.new(0, 7, 0.5, -17)
+            av.Size = UDim2.new(0, 34, 0, 34)
+            av.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+            av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=60&h=60"
+            av.Parent = card
+            corner(av, 17)
+            local nm = Instance.new("TextLabel")
+            nm.Position = UDim2.new(0, 48, 0, 6)
+            nm.Size = UDim2.new(1, -140, 0, 18)
+            nm.BackgroundTransparency = 1
+            nm.Font = Enum.Font.GothamSemibold
+            nm.TextSize = 13
+            nm.TextColor3 = TEXT
+            nm.TextXAlignment = Enum.TextXAlignment.Left
+            nm.TextTruncate = Enum.TextTruncate.AtEnd
+            nm.Text = p.DisplayName
+            nm.Parent = card
+            local sub = Instance.new("TextLabel")
+            sub.Position = UDim2.new(0, 48, 0, 25)
+            sub.Size = UDim2.new(1, -140, 0, 16)
+            sub.BackgroundTransparency = 1
+            sub.Font = Enum.Font.Gotham
+            sub.TextSize = 11
+            sub.TextColor3 = ROLE_COLORS[role]
+            sub.TextXAlignment = Enum.TextXAlignment.Left
+            sub.TextTruncate = Enum.TextTruncate.AtEnd
+            sub.Text = "@" .. p.Name .. " · " .. role
+            sub.Parent = card
+            fl.cards[p] = sub
+            local fb = Instance.new("TextButton")
+            fb.Position = UDim2.new(1, -86, 0.5, -14)
+            fb.Size = UDim2.new(0, 78, 0, 28)
+            fb.BackgroundColor3 = Color3.fromRGB(150, 60, 80)
+            fb.Font = Enum.Font.GothamBold
+            fb.TextSize = 12
+            fb.TextColor3 = TEXT
+            fb.Text = "🌀 " .. tr("Флинг")
+            fb.Parent = card
+            corner(fb, 7)
+            fb.MouseButton1Click:Connect(function()
                 safeFling(function() return p end, p.Name, setStatus)
+            end)
+            card.MouseButton1Click:Connect(function()
+                fl.selected = (fl.selected == p) and nil or p
+                refreshPlayers()
             end)
         end
     end
 end
+fl.refresh = refreshPlayers
+task.spawn(function() -- обновление ролей в карточках
+    while not hubClosed do
+        task.wait(1.5)
+        if pFling.Visible and not hubClosed then
+            for p, lbl in pairs(fl.cards) do
+                if lbl.Parent and p.Parent then
+                    local role = roleOf(p)
+                    lbl.Text = "@" .. p.Name .. " · " .. role
+                    lbl.TextColor3 = ROLE_COLORS[role]
+                end
+            end
+        end
+    end
+end)
 addButton(pFling, "↻  Обновить список игроков", refreshPlayers)
 keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
 keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
@@ -2327,7 +2460,7 @@ local menuScale = Instance.new("UIScale")
 menuScale.Parent = win
 local function baseScale()
     local vp = workspace.CurrentCamera.ViewportSize
-    return math.clamp(math.min(vp.X / 600, vp.Y / 420), 0.5, 1)
+    return math.clamp(math.min(vp.X / 600, vp.Y / 420), 0.5, 1) * (cfg.uiScale / 100)
 end
 menuScale.Scale = baseScale() * 0.88
 tween(menuScale, 0.35, {Scale = baseScale()})
@@ -2692,6 +2825,14 @@ addSlider(pMisc, "Размытие фона (стекло)", 0, 40, cfg.blur, fu
     cfg.blur = v
     if not hidden then blur.Size = v end
 end)
+addSlider(pMisc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
+    cfg.uiScale = v
+    if not hidden then menuScale.Scale = baseScale() end
+end)
+addSlider(pMisc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
+    cfg.uiAlpha = v
+    win.BackgroundTransparency = v / 100
+end)
 local GALLERY_URL = "https://kpdkdpeekpep-sketch.github.io/-/"
 local GRADIENTS = {
     {"Сумрак", Color3.fromRGB(78, 72, 124),  Color3.fromRGB(16, 16, 28)},
@@ -2857,10 +2998,3 @@ tabs["Combat"].page.Visible = true
 tabs["Combat"].btn.BackgroundTransparency = 0.3
 tabs["Combat"].btn.TextColor3 = TEXT
 tabs["Combat"].bar.BackgroundTransparency = 0
-
-end
-
-local __mm2_ok, __mm2_err = pcall(__MM2HubMain)
-if not __mm2_ok then
-    warn("[MM2 HUB] Startup/runtime error: " .. tostring(__mm2_err))
-end

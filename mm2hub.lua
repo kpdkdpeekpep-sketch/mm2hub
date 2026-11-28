@@ -2186,6 +2186,61 @@ mobileButton("🛡", "Анти-флинг", function() setAFUI(not state.antiFli
 holdButton("▲", "Вверх", "flyUp")
 holdButton("▼", "Вниз", "flyDown")
 mobileButton("⏹", "Анимка", function() stopAnim() end, nil, true)
+
+-- ========== Маленькая кнопка открытия меню (как у Delta) ==========
+local openBtn = Instance.new("ImageButton")
+openBtn.Name = "DeltaOpenButton"
+openBtn.Size = UDim2.new(0, 44, 0, 44)
+openBtn.Position = UDim2.new(0, 12, 0.5, -22)
+openBtn.BackgroundColor3 = Color3.fromRGB(26, 22, 44)
+openBtn.BackgroundTransparency = 0.25
+openBtn.Image = "rbxassetid://116847077757992"
+openBtn.ScaleType = Enum.ScaleType.Fit
+openBtn.AutoButtonColor = false
+openBtn.ZIndex = 50
+openBtn.Parent = gui
+corner(openBtn, 22)
+local openStroke = Instance.new("UIStroke")
+openStroke.Color = ACCENT
+openStroke.Thickness = 1.5
+openStroke.Transparency = 0.2
+openStroke.Parent = openBtn
+local openPad = Instance.new("UIPadding", openBtn)
+openPad.PaddingTop = UDim.new(0, 6)
+openPad.PaddingBottom = UDim.new(0, 6)
+openPad.PaddingLeft = UDim.new(0, 6)
+openPad.PaddingRight = UDim.new(0, 6)
+do -- перетаскивание + клик (клик срабатывает, только если кнопку не двигали)
+    local dragging, moved = false, false
+    local startMouse, startPos
+    openBtn.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved = true, false
+            startMouse, startPos = i.Position, openBtn.Position
+        end
+    end)
+    keepConnection(UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement
+            or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - startMouse
+            if d.Magnitude > 6 then moved = true end
+            if moved then
+                openBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                                             startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            end
+        end
+    end))
+    keepConnection(UserInputService.InputEnded:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            if not moved then toggleMenu() end
+        end
+    end))
+end
+-- ===================================================================
+
 shutdownHub = function()
     if hubClosed then return end
     hubClosed = true

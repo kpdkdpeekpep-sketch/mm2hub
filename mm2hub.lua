@@ -428,6 +428,7 @@ local function tween(o, t, props)
 end
 local languageChosen = false
 local startupCancelled = false
+do
 local langScreen = Instance.new("Frame")
 langScreen.Name = "LanguageSelect"
 langScreen.Size = UDim2.fromScale(1, 1)
@@ -516,6 +517,7 @@ local function makeFlagChoice(code)
 end
 makeFlagChoice("RU")
 makeFlagChoice("EN")
+end
 while not languageChosen do task.wait() end
 if startupCancelled then return end
 do -- красивая загрузка
@@ -2181,6 +2183,7 @@ addButton(pMisc, "Проверить executor / API", function()
     setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
 end, ACCENT)
 addSection(pMisc, "Лоадер")
+do
 local runBtn
 local busy = false
 runBtn = addButton(pMisc, "▶  Запустить внешний лоадер", function()
@@ -2220,6 +2223,7 @@ runBtn = addButton(pMisc, "▶  Запустить внешний лоадер",
         end)
     end)
 end, ACCENT)
+end
 addSection(pMisc, "Защита")
 local setAFUI = addToggle(pMisc, "Анти-флинг", false, setAntiFling)
 addToggle(pMisc, "Анти-кик (только клиентский)", false, setAntiKick)
@@ -2336,6 +2340,7 @@ closeBtn.MouseButton1Click:Connect(function() if shutdownHub then shutdownHub() 
 conns.key = UserInputService.InputBegan:Connect(function(i, gp)
     if not hubClosed and not gp and i.KeyCode == Enum.KeyCode.RightShift then toggleMenu() end
 end)
+do
 local toast = Instance.new("TextLabel")
 toast.AnchorPoint = Vector2.new(0.5, 1)
 toast.Position = UDim2.new(0.5, 0, 1, -24)
@@ -2361,6 +2366,7 @@ function setStatus(t, c)
     task.delay(2.5, function()
         if toastMark == mark then toast.Visible = false end
     end)
+end
 end
 local dock = Instance.new("Frame")
 dock.Name = "MobileDock"
@@ -2460,6 +2466,7 @@ holdButton("▼", "Вниз", "flyDown")
 mobileButton("⏹", "Анимка", function() stopAnim() end, nil, true)
 
 -- ========== Маленькая кнопка открытия меню (как у Delta) ==========
+do
 local openBtn = Instance.new("ImageButton")
 openBtn.Name = "DeltaOpenButton"
 openBtn.Size = UDim2.new(0, 44, 0, 44)
@@ -2510,6 +2517,7 @@ do -- перетаскивание + клик (клик срабатывает, 
             if not moved then toggleMenu() end
         end
     end))
+end
 end
 -- ===================================================================
 
@@ -2606,6 +2614,7 @@ shineGrad.Rotation = 90
 shineGrad.Transparency = NumberSequence.new(0.86, 1)
 shineGrad.Parent = shine
 topFix.Visible = false
+do
 local topLine = Instance.new("Frame")
 topLine.Size = UDim2.new(1, -24, 0, 1)
 topLine.Position = UDim2.new(0, 12, 1, -1)
@@ -2619,6 +2628,7 @@ topLineGrad.Transparency = NumberSequence.new({
     NumberSequenceKeypoint.new(1, 1),
 })
 topLineGrad.Parent = topLine
+end
 local function glassify(o)
     if not o:IsA("GuiObject") or o == win or o == shine then return end
     if o.BackgroundTransparency > 0.01 then return end

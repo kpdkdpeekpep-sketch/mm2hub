@@ -46,10 +46,12 @@ local COMPAT = (function()
         getnamecallmethod = getFunction("getnamecallmethod"),
         firesignal = getFunction("firesignal"),
         getconnections = getFunction("getconnections"),
+        setclipboard = getFunction("setclipboard") or getFunction("toclipboard") or getFunction("set_clipboard"),
+        isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled,
         requestAvailable = requestFn ~= nil,
     }
 
-    local rawFireTouch = getFunction("firetouchinterest")
+    local rawFireTouch = getFunction("firetouchinterest") or getFunction("fireTouchInterest")
     if rawFireTouch then
         api.firetouchinterest = function(partA, partB, stateValue)
             local ok = pcall(rawFireTouch, partA, partB, stateValue)
@@ -58,15 +60,56 @@ local COMPAT = (function()
     end
 
     api.executorName = "Unknown"
+    api.executorVersion = ""
     for _, detectorName in ipairs({"identifyexecutor", "getexecutorname"}) do
         local detector = getFunction(detectorName)
         if detector then
-            local ok, name = pcall(detector)
+            local ok, name, ver = pcall(detector)
             if ok and type(name) == "string" and name ~= "" then
                 api.executorName = name
+                if type(ver) == "string" then api.executorVersion = ver end
                 break
             end
         end
+    end
+
+    -- Файловый слой: диск (writefile/readfile), а если их нет — память на время сессии.
+    local memStore
+    do
+        local holder = getValue("MM2HubMem")
+        if type(holder) ~= "table" then
+            holder = {}
+            if type(getgenv) == "function" then
+                pcall(function() getgenv().MM2HubMem = holder end)
+            end
+            pcall(function() _G.MM2HubMem = holder end)
+        end
+        memStore = holder
+    end
+    api.persistent = api.writefile ~= nil and api.readfile ~= nil
+    function api.fsWrite(path, data)
+        memStore[path] = data
+        if api.writefile then
+            return (pcall(api.writefile, path, data))
+        end
+        return false
+    end
+    function api.fsRead(path)
+        if memStore[path] ~= nil then return memStore[path] end
+        if api.readfile then
+            local okExists, exists = true, true
+            if api.isfile then okExists, exists = pcall(api.isfile, path) end
+            if okExists and exists then
+                local ok, data = pcall(api.readfile, path)
+                if ok and type(data) == "string" and data ~= "" then return data end
+            end
+        end
+        return nil
+    end
+    function api.fsDelete(path)
+        memStore[path] = nil
+        local del = getFunction("delfile")
+        if del then pcall(del, path) end
     end
 
     function api.httpGet(url)
@@ -447,6 +490,7 @@ end
 local function tween(o, t, props)
     TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad), props):Play()
 end
+local REG = {toggles = {}, sliders = {}} -- реестр элементов меню для конфигов
 local languageChosen = false
 local startupCancelled = false
 do
@@ -908,6 +952,7 @@ local function addToggle(page, text, default, callback)
     end
     row.MouseButton1Click:Connect(function() set(not on) end)
     if default then set(true) end
+    REG.toggles[text] = {set = set, get = function() return on end}
     return set
 end
 local function addSlider(page, text, min, max, default, callback)
@@ -946,6 +991,7 @@ local function addSlider(page, text, min, max, default, callback)
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.Parent = bar
     corner(fill, 3)
+    local current = default
     local knob = Instance.new("Frame")
     knob.AnchorPoint = Vector2.new(0.5, 0.5)
     knob.Size = UDim2.new(0, 12, 0, 12)
@@ -960,9 +1006,11 @@ local function addSlider(page, text, min, max, default, callback)
         local rel = (v - min) / (max - min)
         fill.Size = UDim2.new(rel, 0, 1, 0)
         knob.Position = UDim2.new(rel, 0, 0.5, 0)
+        current = v
         callback(v)
     end
     setValue(default)
+    REG.sliders[text] = {set = setValue, get = function() return current end}
     local dragging = false
     local function fromInput(x)
         local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
@@ -1028,9 +1076,22 @@ end
 local function autoGunTick()
     local myHRP = getHRP()
     local drop = workspace:FindFirstChild("GunDrop", true)
-    if myHRP and drop and drop:IsA("BasePart") and COMPAT.firetouchinterest then
+    if not (myHRP and drop and drop:IsA("BasePart")) then return end
+    if COMPAT.firetouchinterest then
         COMPAT.firetouchinterest(myHRP, drop, 0)
         COMPAT.firetouchinterest(myHRP, drop, 1)
+    elseif not COMPAT.gunBusy and not findTool(lp, "Gun") then
+        -- запасной вариант без firetouchinterest: короткая телепортация к пистолету
+        COMPAT.gunBusy = true
+        task.spawn(function()
+            local back = myHRP.CFrame
+            myHRP.CFrame = drop.CFrame
+            task.wait(0.25)
+            local h = getHRP()
+            if h then h.CFrame = back end
+            task.wait(1.5)
+            COMPAT.gunBusy = false
+        end)
     end
 end
 local function setNoclip(v)
@@ -1343,6 +1404,7 @@ RunService:BindToRenderStep("MM2Aim", Enum.RenderPriority.Camera.Value + 1, func
     end
     local holding = not state.aimHold
         or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        or COMPAT.isMobile -- на телефоне нет ПКМ: аим работает всегда, пока включён
     local gun = myGun()
     local target = (gun or state.wallbang) and getTarget() or nil
     if target and gun then
@@ -1977,6 +2039,14 @@ end
 local function setAutoVote(v)
     state.autoVote = v
     if not v then return end
+    if not (COMPAT.firesignal or COMPAT.getconnections) then
+        state.autoVote = false
+        local r = REG.toggles["Авто-голосование"]
+        if r then r.set(false, true) end
+        setStatus("✖ Авто-голосование: нет firesignal / getconnections в " .. COMPAT.executorName,
+            Color3.fromRGB(228, 96, 106))
+        return
+    end
     task.spawn(function()
         while state.autoVote do
             local pg = lp:FindFirstChildOfClass("PlayerGui")
@@ -2090,6 +2160,7 @@ addSlider(pAnim, "Скорость (×0.1)", 1, 30, cfg.animSpeed, function(v)
 end)
 addButton(pAnim, "⏹  Остановить анимацию", function() stopAnim() end, Color3.fromRGB(150, 60, 80))
 addSection(pAnim, "Свой ID из каталога")
+do
 local animBox = Instance.new("TextBox")
 animBox.Size = UDim2.new(1, 0, 0, 34)
 animBox.BackgroundColor3 = ITEM
@@ -2110,6 +2181,7 @@ addButton(pAnim, "▶  Играть свой ID", function()
         setStatus("✖ Введи числовой ID анимации", Color3.fromRGB(232, 176, 78))
     end
 end, ACCENT)
+end
 addSection(pVisual, "ESP игроков")
 addToggle(pVisual, "ESP ролей", false, function(v)
     state.esp = v
@@ -2224,6 +2296,7 @@ fl.loopUI = addToggle(pFling, "Луп-флинг выбранного", false, f
         end
     end)
 end)
+do
 local playerListFrame = Instance.new("Frame")
 playerListFrame.Size = UDim2.new(1, 0, 0, 0)
 playerListFrame.AutomaticSize = Enum.AutomaticSize.Y
@@ -2324,6 +2397,7 @@ addButton(pFling, "↻  Обновить список игроков", refreshPl
 keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
 keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
 refreshPlayers()
+end
 addSection(pMisc, "Совместимость")
 addButton(pMisc, "Проверить executor / API", function()
     setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
@@ -2427,6 +2501,7 @@ addSection(pMisc, "Меню")
 addButton(pMisc, "⛔  Выключить всё и закрыть", function()
     if shutdownHub then shutdownHub() end
 end, Color3.fromRGB(180, 55, 65))
+do
 local espTimer = 0
 conns.main = RunService.Heartbeat:Connect(function(dt)
     if state.killAura and not flinging then killAuraTick() end
@@ -2447,6 +2522,7 @@ conns.main = RunService.Heartbeat:Connect(function(dt)
         if state.esp or state.espGun then updateESP() end
     end
 end)
+end
 conns.charAdded = lp.CharacterAdded:Connect(function()
     task.wait(1)
     if state.fly then setFly(true) end
@@ -2798,6 +2874,7 @@ local function glassify(o)
 end
 for _, d in ipairs(win:GetDescendants()) do glassify(d) end
 win.DescendantAdded:Connect(function(d) task.defer(glassify, d) end)
+do
 local info = Instance.new("TextLabel")
 info.Size = UDim2.new(0, 110, 1, 0)
 info.Position = UDim2.new(1, -212, 0, 0)
@@ -2821,6 +2898,7 @@ conns.info = RunService.RenderStepped:Connect(function()
         frames, fpsT = 0, now
     end
 end)
+end
 addSlider(pMisc, "Размытие фона (стекло)", 0, 40, cfg.blur, function(v)
     cfg.blur = v
     if not hidden then blur.Size = v end
@@ -2965,6 +3043,7 @@ addSection(pBg, "Галерея с сайта")
 addButton(pBg, "🔄  Найти фоны на сайте", function() task.spawn(scanGallery) end, ACCENT)
 galleryFrame.Parent = pBg
 addSection(pBg, "Своя ссылка")
+do
 local bgBox = Instance.new("TextBox")
 bgBox.Size = UDim2.new(1, 0, 0, 34)
 bgBox.BackgroundColor3 = ITEM
@@ -2985,14 +3064,403 @@ addButton(pBg, "▶  Поставить фон", function()
         setStatus("✖ Вставь ссылку, начинающуюся с http", Color3.fromRGB(232, 176, 78))
     end
 end, ACCENT)
+end
 addSection(pMisc, "Настройки")
 addButton(pMisc, "💾  Сохранить настройки", function()
-    if saveSettings() then
+    if (COMPAT.saveActive and COMPAT.saveActive()) or saveSettings() then
         setStatus("✔ Настройки сохранены", Color3.fromRGB(74, 200, 140))
     else
         setStatus("✖ Executor не поддерживает writefile", Color3.fromRGB(228, 96, 106))
     end
 end)
+;(function() -- конфиги / автосохранение / совместимость (отдельная функция: свой лимит локальных)
+    local function L(ru, en) return LANGUAGE == "RU" and ru or en end
+    local GREEN, RED, AMBER = Color3.fromRGB(74, 200, 140), Color3.fromRGB(228, 96, 106), Color3.fromRGB(232, 176, 78)
+
+    local en = {
+        ["Конфиги"] = "Configs", ["Автосохранение (каждые 12 с)"] = "Autosave (every 12 s)",
+        ["Автозагрузка последнего конфига"] = "Auto-load last config",
+        ["Загружать состояние тумблеров"] = "Restore toggle states on load",
+        ["Мои конфиги"] = "My configs", ["Название конфига"] = "Config name",
+        ["💾  Сохранить конфиг"] = "💾  Save config", ["Обмен"] = "Share",
+        ["📋  Скопировать текущий конфиг"] = "📋  Copy current config",
+        ["Вставь JSON конфига"] = "Paste config JSON", ["📥  Импортировать из поля"] = "📥  Import from field",
+        ["Загрузить"] = "Load", ["Сохранение"] = "Saving",
+    }
+    local de = {
+        ["Конфиги"] = "Konfigs", ["Автосохранение (каждые 12 с)"] = "Autospeichern (alle 12 s)",
+        ["Автозагрузка последнего конфига"] = "Letzte Konfig automatisch laden",
+        ["Загружать состояние тумблеров"] = "Schalterzustände beim Laden wiederherstellen",
+        ["Мои конфиги"] = "Meine Konfigs", ["Название конфига"] = "Konfig-Name",
+        ["💾  Сохранить конфиг"] = "💾  Konfig speichern", ["Обмен"] = "Teilen",
+        ["📋  Скопировать текущий конфиг"] = "📋  Aktuelle Konfig kopieren",
+        ["Вставь JSON конфига"] = "Konfig-JSON einfügen", ["📥  Импортировать из поля"] = "📥  Aus Feld importieren",
+        ["Загрузить"] = "Laden", ["Сохранение"] = "Speichern",
+    }
+    for k, v in pairs(en) do TRANSLATIONS.EN[k] = v end
+    for k, v in pairs(de) do TRANSLATIONS.DE[k] = v end
+    local sEN = {
+        ["✔ Конфиг сохранён: "] = "✔ Config saved: ", ["✔ Конфиг загружен: "] = "✔ Config loaded: ",
+        ["✔ Конфиг удалён: "] = "✔ Config deleted: ", ["✖ Конфиг не найден: "] = "✖ Config not found: ",
+        ["✖ Введи название конфига"] = "✖ Enter a config name",
+        ["⚠ Сохранено только в памяти (нет writefile): "] = "⚠ Saved in memory only (no writefile): ",
+        ["✖ В executor нет setclipboard"] = "✖ This executor has no setclipboard",
+        ["✔ Скопировано в буфер обмена"] = "✔ Copied to clipboard",
+        ["✖ Некорректный JSON конфига"] = "✖ Invalid config JSON", ["✔ Импортировано: "] = "✔ Imported: ",
+        ["✖ Авто-голосование: нет firesignal / getconnections в "] = "✖ Auto-vote: no firesignal / getconnections in ",
+    }
+    local sDE = {
+        ["✔ Конфиг сохранён: "] = "✔ Konfig gespeichert: ", ["✔ Конфиг загружен: "] = "✔ Konfig geladen: ",
+        ["✔ Конфиг удалён: "] = "✔ Konfig gelöscht: ", ["✖ Конфиг не найден: "] = "✖ Konfig nicht gefunden: ",
+        ["✖ Введи название конфига"] = "✖ Konfig-Namen eingeben",
+        ["⚠ Сохранено только в памяти (нет writefile): "] = "⚠ Nur im Speicher gesichert (kein writefile): ",
+        ["✖ В executor нет setclipboard"] = "✖ Dieser Executor hat kein setclipboard",
+        ["✔ Скопировано в буфер обмена"] = "✔ In die Zwischenablage kopiert",
+        ["✖ Некорректный JSON конфига"] = "✖ Ungültiges Konfig-JSON", ["✔ Импортировано: "] = "✔ Importiert: ",
+        ["✖ Авто-голосование: нет firesignal / getconnections в "] = "✖ Auto-Abstimmen: kein firesignal / getconnections in ",
+    }
+    for k, v in pairs(sEN) do STATUS_PREFIXES.EN[k] = v end
+    for k, v in pairs(sDE) do STATUS_PREFIXES.DE[k] = v end
+
+    -- ===== хранилище =====
+    local INDEX_FILE, META_FILE = "MM2Hub_index.json", "MM2Hub_meta.json"
+    local function cfgFile(name) return "MM2Hub_cfg_" .. name .. ".json" end
+    local function jencode(t)
+        local ok, r = pcall(function() return HttpService:JSONEncode(t) end)
+        return ok and r or nil
+    end
+    local function jdecode(s)
+        if type(s) ~= "string" or s == "" then return nil end
+        local ok, r = pcall(function() return HttpService:JSONDecode(s) end)
+        return (ok and type(r) == "table") and r or nil
+    end
+    local function sanitize(s)
+        s = tostring(s or "")
+        s = s:gsub("[^%w_%-%s\128-\255]", "_")
+        s = s:gsub("^%s+", ""):gsub("%s+$", "")
+        local ok, cut = pcall(utf8.offset, s, 25)
+        if ok and cut then s = s:sub(1, cut - 1) end
+        return s
+    end
+    local meta = jdecode(COMPAT.fsRead(META_FILE)) or {}
+    if meta.autosave == nil then meta.autosave = true end
+    if meta.autoload == nil then meta.autoload = true end
+    if meta.restoreToggles == nil then meta.restoreToggles = true end
+    if type(meta.last) ~= "string" or meta.last == "" then meta.last = "default" end
+    local function saveMeta() COMPAT.fsWrite(META_FILE, jencode(meta) or "{}") end
+    local function readIndex()
+        local out, list = {}, jdecode(COMPAT.fsRead(INDEX_FILE) or "[]")
+        if list then
+            for _, n in ipairs(list) do
+                if type(n) == "string" then out[#out + 1] = n end
+            end
+        end
+        return out
+    end
+    local function writeIndex(list) COMPAT.fsWrite(INDEX_FILE, jencode(list) or "[]") end
+
+    -- ===== снимок и применение =====
+    local SKIP = {["Луп-флинг выбранного"] = true}
+    local function snapshot()
+        local data = {v = 1, cfg = cfg, toggles = {}, sliders = {}, farmOffset = farmOffsetMode}
+        for text, r in pairs(REG.toggles) do
+            if not SKIP[text] then data.toggles[text] = r.get() end
+        end
+        for text, r in pairs(REG.sliders) do data.sliders[text] = r.get() end
+        return data
+    end
+    local function applyConfig(data, restoreToggles, skipBg)
+        if type(data) ~= "table" then return false end
+        local oldBg = cfg.bgUrl
+        if type(data.cfg) == "table" then
+            for k, v in pairs(data.cfg) do
+                if cfg[k] ~= nil and type(cfg[k]) == type(v) then cfg[k] = v end
+            end
+        end
+        if type(data.sliders) == "table" then
+            for text, val in pairs(data.sliders) do
+                local r = REG.sliders[text]
+                if r and type(val) == "number" then pcall(r.set, val) end
+            end
+        end
+        pcall(applyGradient, cfg.bgGradient)
+        pcall(function() voteBox.Text = table.concat(cfg.voteWords, ", ") end)
+        if data.farmOffset == "Z+4" or data.farmOffset == "Y-4" then
+            pcall(chooseFarmOffset, data.farmOffset)
+        end
+        if restoreToggles and type(data.toggles) == "table" then
+            for text, val in pairs(data.toggles) do
+                local r = REG.toggles[text]
+                if r and not SKIP[text] and type(val) == "boolean" and r.get() ~= val then
+                    pcall(r.set, val)
+                end
+            end
+        end
+        if not skipBg and cfg.bgUrl ~= oldBg then
+            if cfg.bgUrl ~= "" then task.spawn(applyUrl, cfg.bgUrl) else setBgImage(nil) end
+        end
+        return true
+    end
+    local function saveConfig(name, quiet)
+        name = sanitize(name)
+        if name == "" then return false end
+        local text = jencode(snapshot())
+        if not text then return false end
+        local disk = COMPAT.fsWrite(cfgFile(name), text)
+        local idx, found = readIndex(), false
+        for _, n in ipairs(idx) do
+            if n == name then found = true break end
+        end
+        if not found then idx[#idx + 1] = name; writeIndex(idx) end
+        if not quiet then meta.last = name; saveMeta() end
+        return true, disk
+    end
+    local function loadConfig(name, startup)
+        local data = jdecode(COMPAT.fsRead(cfgFile(name)))
+        if not data then return false end
+        applyConfig(data, meta.restoreToggles ~= false, startup)
+        meta.last = name
+        saveMeta()
+        return true
+    end
+    local function deleteConfig(name)
+        COMPAT.fsDelete(cfgFile(name))
+        local idx, out = readIndex(), {}
+        for _, n in ipairs(idx) do
+            if n ~= name then out[#out + 1] = n end
+        end
+        writeIndex(out)
+        if meta.last == name then meta.last = "default"; saveMeta() end
+    end
+    COMPAT.saveActive = function()
+        local ok = saveConfig(meta.last, true)
+        return ok
+    end
+
+    -- ===== интерфейс =====
+    local pCfg = createTab("Конфиги", "💾")
+
+    addSection(pCfg, "Совместимость")
+    local function esc(s) return (tostring(s):gsub("[<>&]", "")) end
+    local function mark(ok)
+        return ok and "<font color='#50e696'>✔</font>" or "<font color='#e4606a'>✖</font>"
+    end
+    local function feature(ok, ru, enText) return mark(ok) .. "  " .. L(ru, enText) end
+    local ver = COMPAT.executorVersion ~= "" and (" " .. esc(COMPAT.executorVersion)) or ""
+    local lines = {
+        "<b>" .. esc(COMPAT.executorName) .. "</b>" .. ver .. "  ·  " .. (COMPAT.isMobile and "Mobile" or "PC"),
+        feature(COMPAT.requestAvailable, "HTTP-запросы (request)", "HTTP requests (request)"),
+        feature(COMPAT.persistent, "Файлы: конфиги и фоны (writefile / readfile)", "Files: configs & backgrounds (writefile / readfile)"),
+        feature(COMPAT.setclipboard ~= nil, "Буфер обмена (экспорт конфигов)", "Clipboard (config export)"),
+        feature(COMPAT.firetouchinterest ~= nil, "firetouchinterest (подбор, Kill Aura)", "firetouchinterest (pickups, Kill Aura)"),
+        feature(COMPAT.hookmetamethod ~= nil and COMPAT.getnamecallmethod ~= nil, "hookmetamethod (анти-кик, шпион)", "hookmetamethod (anti-kick, spy)"),
+        feature(COMPAT.firesignal ~= nil or COMPAT.getconnections ~= nil, "firesignal / getconnections (авто-голос)", "firesignal / getconnections (auto-vote)"),
+        feature(COMPAT.getcustomasset ~= nil and COMPAT.writefile ~= nil, "getcustomasset (картинки-фоны)", "getcustomasset (image backgrounds)"),
+        feature(COMPAT.loadstring ~= nil, "loadstring (внешний лоадер)", "loadstring (external loader)"),
+        feature(COMPAT.gethui ~= nil, "gethui (скрытый интерфейс)", "gethui (hidden UI)"),
+    }
+    if not COMPAT.persistent then
+        lines[#lines + 1] = "<font color='#e8b04e'>" .. L(
+            "⚠ Нет writefile — конфиги живут только до закрытия игры.",
+            "⚠ No writefile — configs last only until the game is closed.") .. "</font>"
+    end
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, 0, 0, 0)
+    card.AutomaticSize = Enum.AutomaticSize.Y
+    card.BackgroundColor3 = ITEM
+    card.Parent = pCfg
+    corner(card, 8)
+    local cpad = Instance.new("UIPadding", card)
+    cpad.PaddingTop, cpad.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
+    cpad.PaddingLeft, cpad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+    local clbl = Instance.new("TextLabel")
+    clbl.Size = UDim2.new(1, 0, 0, 0)
+    clbl.AutomaticSize = Enum.AutomaticSize.Y
+    clbl.BackgroundTransparency = 1
+    clbl.RichText = true
+    clbl.TextWrapped = true
+    clbl.Font = Enum.Font.Gotham
+    clbl.TextSize = 12
+    clbl.TextColor3 = TEXT
+    clbl.TextXAlignment = Enum.TextXAlignment.Left
+    clbl.TextYAlignment = Enum.TextYAlignment.Top
+    clbl.Text = table.concat(lines, "\n")
+    clbl.Parent = card
+
+    addSection(pCfg, "Сохранение")
+    local function metaToggle(text, key)
+        addToggle(pCfg, text, meta[key], function(v)
+            meta[key] = v
+            saveMeta()
+        end)
+        REG.toggles[text] = nil -- настройки самого менеджера не входят в конфиги
+    end
+    metaToggle("Автосохранение (каждые 12 с)", "autosave")
+    metaToggle("Автозагрузка последнего конфига", "autoload")
+    metaToggle("Загружать состояние тумблеров", "restoreToggles")
+
+    addSection(pCfg, "Мои конфиги")
+    local nameBox = Instance.new("TextBox")
+    nameBox.Size = UDim2.new(1, 0, 0, 34)
+    nameBox.BackgroundColor3 = ITEM
+    nameBox.TextColor3 = TEXT
+    nameBox.PlaceholderColor3 = DIM
+    nameBox.PlaceholderText = tr("Название конфига")
+    nameBox.Text = meta.last
+    nameBox.ClearTextOnFocus = false
+    nameBox.Font = Enum.Font.Gotham
+    nameBox.TextSize = 13
+    nameBox.Parent = pCfg
+    corner(nameBox, 8)
+
+    local listFrame = Instance.new("Frame")
+    local refreshList
+    local function newBtn(parent, text, pos, size, color)
+        local b = Instance.new("TextButton")
+        b.Position, b.Size = pos, size
+        b.BackgroundColor3 = color
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 12
+        b.TextColor3 = TEXT
+        b.Text = text
+        b.Parent = parent
+        corner(b, 7)
+        return b
+    end
+    addButton(pCfg, "💾  Сохранить конфиг", function()
+        local name = sanitize(nameBox.Text)
+        if name == "" then
+            setStatus("✖ Введи название конфига", AMBER)
+            return
+        end
+        local ok, disk = saveConfig(name)
+        if not ok then
+            setStatus("✖ Введи название конфига", AMBER)
+        elseif disk then
+            setStatus("✔ Конфиг сохранён: " .. name, GREEN)
+        else
+            setStatus("⚠ Сохранено только в памяти (нет writefile): " .. name, AMBER)
+        end
+        refreshList()
+    end, ACCENT)
+
+    listFrame.Size = UDim2.new(1, 0, 0, 0)
+    listFrame.AutomaticSize = Enum.AutomaticSize.Y
+    listFrame.BackgroundTransparency = 1
+    listFrame.Parent = pCfg
+    local lay = Instance.new("UIListLayout", listFrame)
+    lay.Padding = UDim.new(0, 5)
+    function refreshList()
+        for _, c in ipairs(listFrame:GetChildren()) do
+            if c:IsA("GuiObject") then c:Destroy() end
+        end
+        for _, n in ipairs(readIndex()) do
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, 0, 0, 36)
+            row.BackgroundColor3 = ITEM
+            row.Parent = listFrame
+            corner(row, 8)
+            local active = n == meta.last
+            local nl = Instance.new("TextLabel")
+            nl.Position = UDim2.new(0, 12, 0, 0)
+            nl.Size = UDim2.new(1, -130, 1, 0)
+            nl.BackgroundTransparency = 1
+            nl.Font = Enum.Font.GothamMedium
+            nl.TextSize = 13
+            nl.TextColor3 = active and Color3.fromRGB(196, 184, 255) or TEXT
+            nl.TextXAlignment = Enum.TextXAlignment.Left
+            nl.TextTruncate = Enum.TextTruncate.AtEnd
+            nl.Text = (active and "● " or "") .. n
+            nl.Parent = row
+            local lb = newBtn(row, tr("Загрузить"), UDim2.new(1, -112, 0.5, -13), UDim2.new(0, 72, 0, 26), ACCENT)
+            local db = newBtn(row, "✕", UDim2.new(1, -34, 0.5, -13), UDim2.new(0, 28, 0, 26), Color3.fromRGB(150, 60, 80))
+            lb.MouseButton1Click:Connect(function()
+                if loadConfig(n) then
+                    nameBox.Text = n
+                    setStatus("✔ Конфиг загружен: " .. n, GREEN)
+                else
+                    setStatus("✖ Конфиг не найден: " .. n, AMBER)
+                end
+                refreshList()
+            end)
+            local armed = false
+            db.MouseButton1Click:Connect(function()
+                if not armed then
+                    armed = true
+                    db.Text = "?"
+                    task.delay(2, function()
+                        armed = false
+                        if db.Parent then db.Text = "✕" end
+                    end)
+                    return
+                end
+                deleteConfig(n)
+                setStatus("✔ Конфиг удалён: " .. n, GREEN)
+                refreshList()
+            end)
+        end
+    end
+
+    addSection(pCfg, "Обмен")
+    addButton(pCfg, "📋  Скопировать текущий конфиг", function()
+        if not COMPAT.setclipboard then
+            setStatus("✖ В executor нет setclipboard", RED)
+            return
+        end
+        local text = jencode(snapshot())
+        if text and pcall(COMPAT.setclipboard, text) then
+            setStatus("✔ Скопировано в буфер обмена", GREEN)
+        else
+            setStatus("✖ В executor нет setclipboard", RED)
+        end
+    end)
+    local importBox = Instance.new("TextBox")
+    importBox.Size = UDim2.new(1, 0, 0, 34)
+    importBox.BackgroundColor3 = ITEM
+    importBox.TextColor3 = TEXT
+    importBox.PlaceholderColor3 = DIM
+    importBox.PlaceholderText = tr("Вставь JSON конфига")
+    importBox.Text = ""
+    importBox.ClearTextOnFocus = false
+    importBox.TextTruncate = Enum.TextTruncate.AtEnd
+    importBox.Font = Enum.Font.Gotham
+    importBox.TextSize = 13
+    importBox.Parent = pCfg
+    corner(importBox, 8)
+    addButton(pCfg, "📥  Импортировать из поля", function()
+        local data = jdecode(importBox.Text)
+        if not data or type(data.cfg) ~= "table" then
+            setStatus("✖ Некорректный JSON конфига", RED)
+            return
+        end
+        data.cfg.bgUrl = nil -- чужой конфиг не должен сам качать картинки
+        local name = sanitize(nameBox.Text)
+        if name == "" then name = "import" end
+        applyConfig(data, true, true)
+        saveConfig(name)
+        importBox.Text = ""
+        refreshList()
+        setStatus("✔ Импортировано: " .. name, GREEN)
+    end, ACCENT)
+
+    -- ===== автозагрузка, автосохранение, сохранение при закрытии =====
+    if meta.autoload and COMPAT.fsRead(cfgFile(meta.last)) then
+        loadConfig(meta.last, true)
+        nameBox.Text = meta.last
+    end
+    refreshList()
+    task.spawn(function()
+        while not hubClosed do
+            task.wait(12)
+            if meta.autosave and not hubClosed then pcall(saveConfig, meta.last, true) end
+        end
+    end)
+    local origShutdown = shutdownHub
+    shutdownHub = function()
+        if meta.autosave and not hubClosed then pcall(saveConfig, meta.last, true) end
+        if origShutdown then origShutdown() end
+    end
+end)()
 if cfg.bgUrl ~= "" then task.spawn(applyUrl, cfg.bgUrl) end
 tabs["Combat"].page.Visible = true
 tabs["Combat"].btn.BackgroundTransparency = 0.3

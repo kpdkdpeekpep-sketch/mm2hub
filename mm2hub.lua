@@ -217,6 +217,30 @@ local TRANSLATIONS = {
         ["Приветствие"] = "Winken", ["Указать"] = "Zeigen", ["Ура"] = "Jubel", ["Смех"] = "Lachen",
     },
 }
+do -- переводы новых строк
+    local extraEN = {
+        ["Тач"] = "Touch", ["Тач-флинг"] = "Touch fling",
+        ["Тач-флинг (касайся игроков)"] = "Touch fling (walk into players)",
+        ["Авто-смерть"] = "Auto-death",
+        ["Умирать, когда монеты больше не собрать"] = "Die when no more coins can be collected",
+        ["Авто-смерть: умираю (больше не собрать монеты)"] = "Auto-death: dying (can't collect more coins)",
+        ["Авто-смерть: жду следующий раунд"] = "Auto-death: waiting for next round",
+        ["✔ Тач-флинг включён — касайся игроков"] = "✔ Touch fling on — bump into players",
+        ["Тач-флинг выключен"] = "Touch fling off",
+    }
+    local extraDE = {
+        ["Тач"] = "Touch", ["Тач-флинг"] = "Touch-Fling",
+        ["Тач-флинг (касайся игроков)"] = "Touch-Fling (Spieler berühren)",
+        ["Авто-смерть"] = "Auto-Tod",
+        ["Умирать, когда монеты больше не собрать"] = "Sterben, wenn keine Münzen mehr einsammelbar sind",
+        ["Авто-смерть: умираю (больше не собрать монеты)"] = "Auto-Tod: sterbe (keine Münzen mehr einsammelbar)",
+        ["Авто-смерть: жду следующий раунд"] = "Auto-Tod: warte auf nächste Runde",
+        ["✔ Тач-флинг включён — касайся игроков"] = "✔ Touch-Fling an — Spieler berühren",
+        ["Тач-флинг выключен"] = "Touch-Fling aus",
+    }
+    for k, v in pairs(extraEN) do TRANSLATIONS.EN[k] = v end
+    for k, v in pairs(extraDE) do TRANSLATIONS.DE[k] = v end
+end
 local STATUS_PREFIXES = {
     EN = {
         ["Фарм: монет на карте — "] = "Farm: coins on map — ",
@@ -275,6 +299,7 @@ local cfg = {
     bgGradient = 1,     -- номер градиента из списка GRADIENTS
     bgAlpha    = 45,    -- прозрачность картинки в %, больше = прозрачнее
     bgUrl      = "",    -- последняя загруженная картинка
+    autoDie    = true,  -- умирать, когда монеты больше не собрать
 }
 local function fetchWithTimeout(url, timeout)
     local done, ok, result = false, false, nil
@@ -348,7 +373,7 @@ local state = {
     aim=false, aimHold=false, aimKillerOnly=true, autoShoot=false, wallbang=false,
     farm=false,
     speedGlitch=false, flyUp=false, flyDown=false, troll=false,
-    antiFling=false, antiKick=false, antiAfk=false, autoVote=false,
+    antiFling=false, antiKick=false, antiAfk=false, autoVote=false, touchFling=false,
 }
 local conns, flyObjs = {}, {}
 local flinging = false
@@ -493,6 +518,159 @@ makeFlagChoice("RU")
 makeFlagChoice("EN")
 while not languageChosen do task.wait() end
 if startupCancelled then return end
+do -- красивая загрузка
+    local RU = LANGUAGE == "RU"
+    local steps = RU and {
+        "Инициализация…", "Проверка executor…", "Подготовка интерфейса…", "Загрузка модулей…", "Почти готово…",
+    } or {
+        "Initializing…", "Checking executor…", "Preparing interface…", "Loading modules…", "Almost ready…",
+    }
+    local CYAN = Color3.fromRGB(90, 220, 255)
+    local screen = Instance.new("Frame")
+    screen.Name = "Loading"
+    screen.Size = UDim2.fromScale(1, 1)
+    screen.BackgroundColor3 = Color3.new(1, 1, 1)
+    screen.BorderSizePixel = 0
+    screen.ZIndex = 200
+    screen.Parent = gui
+    local bgGrad = Instance.new("UIGradient")
+    bgGrad.Rotation = 60
+    bgGrad.Color = ColorSequence.new(Color3.fromRGB(36, 26, 78), Color3.fromRGB(6, 6, 14))
+    bgGrad.Parent = screen
+
+    local card = Instance.new("Frame")
+    card.AnchorPoint = Vector2.new(0.5, 0.5)
+    card.Position = UDim2.fromScale(0.5, 0.5)
+    card.Size = UDim2.new(0, 320, 0, 240)
+    card.BackgroundTransparency = 1
+    card.ZIndex = 201
+    card.Parent = screen
+    local cardScale = Instance.new("UIScale")
+    cardScale.Scale = 0.88
+    cardScale.Parent = card
+    tween(cardScale, 0.45, {Scale = 1})
+
+    local ring = Instance.new("Frame")
+    ring.AnchorPoint = Vector2.new(0.5, 0)
+    ring.Position = UDim2.new(0.5, 0, 0, 0)
+    ring.Size = UDim2.new(0, 112, 0, 112)
+    ring.BackgroundTransparency = 1
+    ring.ZIndex = 202
+    ring.Parent = card
+    corner(ring, 56)
+    local ringStroke = Instance.new("UIStroke")
+    ringStroke.Thickness = 3
+    ringStroke.Color = Color3.new(1, 1, 1)
+    ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    ringStroke.Parent = ring
+    local ringGrad = Instance.new("UIGradient")
+    ringGrad.Color = ColorSequence.new(ACCENT, CYAN)
+    ringGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(0.55, 0.15),
+        NumberSequenceKeypoint.new(0.75, 1),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    ringGrad.Parent = ringStroke
+
+    local logo = Instance.new("ImageLabel")
+    logo.AnchorPoint = Vector2.new(0.5, 0.5)
+    logo.Position = UDim2.new(0.5, 0, 0, 56)
+    logo.Size = UDim2.new(0, 64, 0, 64)
+    logo.BackgroundTransparency = 1
+    logo.Image = "rbxassetid://116847077757992"
+    logo.ScaleType = Enum.ScaleType.Fit
+    logo.ZIndex = 203
+    logo.Parent = card
+    local logoScale = Instance.new("UIScale")
+    logoScale.Parent = logo
+    TweenService:Create(logoScale,
+        TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        {Scale = 1.1}):Play()
+
+    local ttl = Instance.new("TextLabel")
+    ttl.Position = UDim2.new(0, 0, 0, 128)
+    ttl.Size = UDim2.new(1, 0, 0, 34)
+    ttl.BackgroundTransparency = 1
+    ttl.Font = Enum.Font.GothamBold
+    ttl.TextSize = 26
+    ttl.TextColor3 = Color3.fromRGB(245, 245, 255)
+    ttl.RichText = true
+    ttl.Text = "MM2 HUB  <font color='#7a64ff'>v3</font>"
+    ttl.ZIndex = 203
+    ttl.Parent = card
+
+    local status = Instance.new("TextLabel")
+    status.Position = UDim2.new(0, 0, 0, 166)
+    status.Size = UDim2.new(1, 0, 0, 18)
+    status.BackgroundTransparency = 1
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 13
+    status.TextColor3 = DIM
+    status.Text = steps[1]
+    status.ZIndex = 203
+    status.Parent = card
+
+    local track = Instance.new("Frame")
+    track.AnchorPoint = Vector2.new(0.5, 0)
+    track.Position = UDim2.new(0.5, 0, 0, 198)
+    track.Size = UDim2.new(0, 280, 0, 6)
+    track.BackgroundColor3 = Color3.fromRGB(52, 48, 84)
+    track.BorderSizePixel = 0
+    track.ZIndex = 203
+    track.Parent = card
+    corner(track, 3)
+    local fillBar = Instance.new("Frame")
+    fillBar.Size = UDim2.new(0, 0, 1, 0)
+    fillBar.BackgroundColor3 = Color3.new(1, 1, 1)
+    fillBar.BorderSizePixel = 0
+    fillBar.ZIndex = 204
+    fillBar.Parent = track
+    corner(fillBar, 3)
+    local fillGrad = Instance.new("UIGradient")
+    fillGrad.Color = ColorSequence.new(ACCENT, CYAN)
+    fillGrad.Parent = fillBar
+
+    local pct = Instance.new("TextLabel")
+    pct.Position = UDim2.new(0, 0, 0, 212)
+    pct.Size = UDim2.new(1, 0, 0, 18)
+    pct.BackgroundTransparency = 1
+    pct.Font = Enum.Font.GothamBold
+    pct.TextSize = 12
+    pct.TextColor3 = ACCENT
+    pct.Text = "0%"
+    pct.ZIndex = 203
+    pct.Parent = card
+
+    local spin = RunService.RenderStepped:Connect(function()
+        ringGrad.Rotation = (os.clock() * 260) % 360
+    end)
+    local t0, dur = os.clock(), 2.4
+    while true do
+        local a = math.clamp((os.clock() - t0) / dur, 0, 1)
+        local e = a * a * (3 - 2 * a)
+        fillBar.Size = UDim2.new(e, 0, 1, 0)
+        pct.Text = math.floor(e * 100) .. "%"
+        status.Text = steps[math.min(#steps, 1 + math.floor(e * #steps))]
+        if a >= 1 then break end
+        RunService.RenderStepped:Wait()
+    end
+    pct.Text = "100%"
+    task.wait(0.25)
+    local fadeInfo = TweenInfo.new(0.45, Enum.EasingStyle.Quad)
+    for _, d in ipairs(screen:GetDescendants()) do
+        local props
+        if d:IsA("TextLabel") then props = {TextTransparency = 1}
+        elseif d:IsA("ImageLabel") then props = {ImageTransparency = 1}
+        elseif d:IsA("UIStroke") then props = {Transparency = 1}
+        elseif d:IsA("Frame") then props = {BackgroundTransparency = 1} end
+        if props then TweenService:Create(d, fadeInfo, props):Play() end
+    end
+    TweenService:Create(screen, fadeInfo, {BackgroundTransparency = 1}):Play()
+    task.wait(0.5)
+    spin:Disconnect()
+    screen:Destroy()
+end
 local win = Instance.new("Frame")
 win.Size = UDim2.new(0, 520, 0, 380)
 win.Position = UDim2.new(0.5, -260, 0.5, -190)
@@ -611,18 +789,33 @@ local function createTab(name, icon)
     l.Padding = UDim.new(0, 6)
     local pp = Instance.new("UIPadding", page)
     pp.PaddingRight = UDim.new(0, 6)
-    tabs[name] = {btn = btn, page = page}
+    local bar = Instance.new("Frame")
+    bar.AnchorPoint = Vector2.new(0, 0.5)
+    bar.Position = UDim2.new(0, -8, 0.5, 0)
+    bar.Size = UDim2.new(0, 3, 0.55, 0)
+    bar.BackgroundColor3 = ACCENT
+    bar.BackgroundTransparency = 1
+    bar.BorderSizePixel = 0
+    bar.Parent = btn
+    corner(bar, 2)
+    tabs[name] = {btn = btn, page = page, bar = bar}
     btn.MouseButton1Click:Connect(function()
         for _, t in pairs(tabs) do
             t.page.Visible = false
             tween(t.btn, 0.15, {BackgroundTransparency = 1, TextColor3 = DIM})
+            tween(t.bar, 0.15, {BackgroundTransparency = 1})
         end
         page.Visible = true
         tween(btn, 0.15, {BackgroundTransparency = 0.3, TextColor3 = TEXT})
+        tween(bar, 0.15, {BackgroundTransparency = 0})
     end)
     return page
 end
 local function addSection(page, text)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, 0, 0, 24)
+    holder.BackgroundTransparency = 1
+    holder.Parent = page
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 20)
     l.BackgroundTransparency = 1
@@ -631,7 +824,20 @@ local function addSection(page, text)
     l.TextColor3 = ACCENT
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.Text = string.upper(tr(text))
-    l.Parent = page
+    l.Parent = holder
+    local line = Instance.new("Frame")
+    line.Position = UDim2.new(0, 0, 1, -2)
+    line.Size = UDim2.new(1, 0, 0, 1)
+    line.BackgroundColor3 = ACCENT
+    line.BackgroundTransparency = 0.65
+    line.BorderSizePixel = 0
+    line.Parent = holder
+    local lg = Instance.new("UIGradient")
+    lg.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    lg.Parent = line
 end
 local function addToggle(page, text, default, callback)
     local row = Instance.new("TextButton")
@@ -668,6 +874,7 @@ local function addToggle(page, text, default, callback)
         on = v
         tween(pill, 0.15, {BackgroundColor3 = on and ACCENT or Color3.fromRGB(70, 70, 90)})
         tween(knob, 0.15, {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)})
+        tween(lbl, 0.15, {TextColor3 = on and Color3.fromRGB(196, 184, 255) or TEXT})
         if not silent then callback(on) end
     end
     row.MouseButton1Click:Connect(function() set(not on) end)
@@ -710,10 +917,20 @@ local function addSlider(page, text, min, max, default, callback)
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.Parent = bar
     corner(fill, 3)
+    local knob = Instance.new("Frame")
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Size = UDim2.new(0, 12, 0, 12)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 2
+    knob.Parent = bar
+    corner(knob, 6)
     local function setValue(v)
         v = math.clamp(math.floor(v + 0.5), min, max)
         val.Text = tostring(v)
-        fill.Size = UDim2.new((v - min) / (max - min), 0, 1, 0)
+        local rel = (v - min) / (max - min)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
         callback(v)
     end
     setValue(default)
@@ -749,6 +966,11 @@ local function addButton(page, text, callback, color)
     b.AutoButtonColor = true
     b.Parent = page
     corner(b, 8)
+    local pressScale = Instance.new("UIScale")
+    pressScale.Parent = b
+    b.MouseButton1Down:Connect(function() tween(pressScale, 0.08, {Scale = 0.96}) end)
+    b.MouseButton1Up:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
+    b.MouseLeave:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
     b.MouseButton1Click:Connect(function() callback(b) end)
     return b
 end
@@ -1239,6 +1461,7 @@ local function startFarm()
         local noCoinsSince = nil
         local lastRoleAction = 0
         local combatAfterFarm = false
+        local diedThisRound = false
         local function enableFarmNoclip()
             if not state.noclip then
                 setNoclip(true)
@@ -1368,6 +1591,7 @@ local function startFarm()
                         sawCoinsThisRound = false
                         noCoinsSince = nil
                         combatAfterFarm = false
+                        diedThisRound = false
                         setStatus("Фарм: нет активной карты — жду раунд", Color3.fromRGB(232, 176, 78))
                         task.wait(0.2)
                     else
@@ -1443,7 +1667,23 @@ local function startFarm()
                             task.wait(0.15)
                         end
                         if combatAfterFarm and state.farm and farmRunId == thisRun then
-                            attackMurdererAsSheriff(hrp, hum)
+                            if cfg.autoDie then
+                                if not diedThisRound then
+                                    diedThisRound = true
+                                    setStatus("Авто-смерть: умираю (больше не собрать монеты)", Color3.fromRGB(228, 96, 106))
+                                    hum.PlatformStand = false
+                                    pcall(function() hum.Health = 0 end)
+                                    pcall(function()
+                                        if lp.Character then lp.Character:BreakJoints() end
+                                    end)
+                                    task.wait(0.3)
+                                else
+                                    setStatus("Авто-смерть: жду следующий раунд", Color3.fromRGB(232, 176, 78))
+                                    task.wait(0.3)
+                                end
+                            else
+                                attackMurdererAsSheriff(hrp, hum)
+                            end
                         end
                     end
                 end
@@ -1601,7 +1841,7 @@ local function setAntiFling(v)
         end
         local hrp = getHRP()
         if not hrp then return end
-        local own = state.fly or state.troll or state.speedGlitch or state.farm or flinging
+        local own = state.fly or state.troll or state.speedGlitch or state.farm or flinging or state.touchFling
         local vel, spin = hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity
         local hv = Vector3.new(vel.X, math.max(vel.Y, 0), vel.Z).Magnitude
         if not own and (hv > 120 or spin.Magnitude > 60) then
@@ -1647,6 +1887,27 @@ local function setAntiAfk(v)
         local vu = game:GetService("VirtualUser")
         vu:CaptureController()
         vu:ClickButton2(Vector2.new())
+    end)
+end
+local touchFlingRun = 0
+local function setTouchFling(v)
+    state.touchFling = v
+    touchFlingRun += 1
+    local thisRun = touchFlingRun
+    if not v then return end
+    task.spawn(function()
+        while state.touchFling and touchFlingRun == thisRun and not hubClosed do
+            RunService.Heartbeat:Wait()
+            local hrp = getHRP()
+            if hrp then
+                local vel = hrp.AssemblyLinearVelocity
+                hrp.AssemblyLinearVelocity = vel * 1e4 + Vector3.new(0, 1e4, 0)
+                RunService.RenderStepped:Wait()
+                if hrp.Parent then hrp.AssemblyLinearVelocity = vel end
+                RunService.Stepped:Wait()
+                if hrp.Parent then hrp.AssemblyLinearVelocity = vel + Vector3.new(0, 0.1, 0) end
+            end
+        end
     end)
 end
 local voteClicked = setmetatable({}, {__mode = "k"})
@@ -1758,6 +2019,8 @@ local setFarmUI = addToggle(pFarm, "Авто-фарм монет", false, functi
         farmRunId += 1
     end
 end)
+addSection(pFarm, "Авто-смерть")
+addToggle(pFarm, "Умирать, когда монеты больше не собрать", cfg.autoDie, function(v) cfg.autoDie = v end)
 addSection(pFarm, "Положение персонажа")
 addSection(pFarm, "Фиксированная поза: X = 90° · Y = 0° · Z = 0°")
 addSection(pFarm, "Смещение при сборе монеты")
@@ -1850,6 +2113,12 @@ addToggle(pMove, "Своя высота прыжка", false, function(v)
     if not v then local h = getHum(); if h then h.JumpPower = 50 end end
 end)
 addSlider(pMove, "JumpPower", 50, 200, cfg.jumpPower, function(v) cfg.jumpPower = v end)
+addSection(pFling, "Тач-флинг")
+local setTouchFlingUI = addToggle(pFling, "Тач-флинг (касайся игроков)", false, function(v)
+    setTouchFling(v)
+    setStatus(v and "✔ Тач-флинг включён — касайся игроков" or "Тач-флинг выключен",
+        v and Color3.fromRGB(74, 200, 140) or nil)
+end)
 addSection(pFling, "Быстрый флинг")
 addSlider(pFling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
     function(v) cfg.flingTime = v / 10 end)
@@ -2043,7 +2312,8 @@ local function baseScale()
     local vp = workspace.CurrentCamera.ViewportSize
     return math.clamp(math.min(vp.X / 600, vp.Y / 420), 0.5, 1)
 end
-menuScale.Scale = baseScale()
+menuScale.Scale = baseScale() * 0.88
+tween(menuScale, 0.35, {Scale = baseScale()})
 local hidden = false
 local function toggleMenu()
     if hubClosed then return end
@@ -2173,6 +2443,8 @@ end, nil, true)
 mobileButton("🌀", "Флинг шер.", function()
     safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
 end, nil, true)
+mobileButton("🌪", "Тач", function() setTouchFlingUI(not state.touchFling) end,
+    function() return state.touchFling end, true)
 mobileButton("⚡", "Спид", function() setSGUI(not state.speedGlitch) end,
     function() return state.speedGlitch end, true)
 mobileButton("🕊", "Флай", function() setFlyUI(not state.fly) end,
@@ -2334,6 +2606,19 @@ shineGrad.Rotation = 90
 shineGrad.Transparency = NumberSequence.new(0.86, 1)
 shineGrad.Parent = shine
 topFix.Visible = false
+local topLine = Instance.new("Frame")
+topLine.Size = UDim2.new(1, -24, 0, 1)
+topLine.Position = UDim2.new(0, 12, 1, -1)
+topLine.BackgroundColor3 = ACCENT
+topLine.BorderSizePixel = 0
+topLine.Parent = top
+local topLineGrad = Instance.new("UIGradient")
+topLineGrad.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1),
+    NumberSequenceKeypoint.new(0.5, 0.1),
+    NumberSequenceKeypoint.new(1, 1),
+})
+topLineGrad.Parent = topLine
 local function glassify(o)
     if not o:IsA("GuiObject") or o == win or o == shine then return end
     if o.BackgroundTransparency > 0.01 then return end
@@ -2548,3 +2833,4 @@ if cfg.bgUrl ~= "" then task.spawn(applyUrl, cfg.bgUrl) end
 tabs["Combat"].page.Visible = true
 tabs["Combat"].btn.BackgroundTransparency = 0.3
 tabs["Combat"].btn.TextColor3 = TEXT
+tabs["Combat"].bar.BackgroundTransparency = 0

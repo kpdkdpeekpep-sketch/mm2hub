@@ -1,3 +1,16 @@
+--[[
+MM2 HUB — GitHub Combined Build
+Upload this file to:
+  kpdkdpeekpep-sketch/mm2hub  ->  main/mm2hub.lua
+
+Run in your Roblox executor with:
+  loadstring(game:HttpGet("https://raw.githubusercontent.com/kpdkdpeekpep-sketch/mm2hub/main/mm2hub.lua"))()
+
+The executor compatibility layer and optional in-hub HTTP loader are included below.
+This is one self-contained script; do not run the companion loader from inside this file.
+]]
+
+local function __MM2HubMain()
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -2844,3 +2857,10 @@ tabs["Combat"].page.Visible = true
 tabs["Combat"].btn.BackgroundTransparency = 0.3
 tabs["Combat"].btn.TextColor3 = TEXT
 tabs["Combat"].bar.BackgroundTransparency = 0
+
+end
+
+local __mm2_ok, __mm2_err = pcall(__MM2HubMain)
+if not __mm2_ok then
+    warn("[MM2 HUB] Startup/runtime error: " .. tostring(__mm2_err))
+end

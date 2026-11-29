@@ -377,6 +377,9 @@ walkSpeed = 16,
 jumpPower = 50,
 flingTime = 1.2,
 flingPower = 10,
+flingRadius = 1.8,
+flingLift   = 0.8,
+flingOrbit  = 1.0,
 uiScale    = 100,
 uiAlpha    = 22,
 dockSize   = 60,
@@ -482,7 +485,7 @@ godlyVisual=false,
 coinESP=false, coinEspDistance=true, roleTracers=false, aimFovCircle=false,
 autoKnife=false, autoEquipGun=false, killAuraOnlyMurderer=false,
 freezePosition=false, antiSit=false, lowGravity=false, hideLocalEffects=false,
-loopRandomFling=false,
+loopRandomFling=false, flingBatchStop=false,
 }
 FEATURE.equipNamedTool = function(name)
 local tool = findTool(lp, name)
@@ -718,7 +721,7 @@ ttl.Font = Enum.Font.GothamBold
 ttl.TextSize = 26
 ttl.TextColor3 = Color3.fromRGB(245, 245, 255)
 ttl.RichText = true
-ttl.Text = "MM2 HUB  <font color='#7a64ff'>v3</font>"
+ttl.Text = "MM2 HUB  <font color='#c6a9ff'>V4</font>"
 ttl.ZIndex = 203
 ttl.Parent = card
 local status = Instance.new("TextLabel")
@@ -792,22 +795,50 @@ end
 local win = Instance.new("Frame")
 win.Size = UDim2.new(0, 520, 0, 380)
 win.Position = UDim2.new(0.5, -260, 0.5, -190)
-win.BackgroundColor3 = BG
+win.BackgroundColor3 = Color3.fromRGB(18, 17, 29)
+win.BackgroundTransparency = math.clamp((tonumber(cfg.uiAlpha) or 22) / 100, 0, 0.72)
 win.BorderSizePixel = 0
+win.ClipsDescendants = true
 win.Parent = gui
-corner(win, 12); stroke(win)
+corner(win, 15)
+do
+local windowStroke = stroke(win, Color3.fromRGB(108, 91, 190), 1.35)
+windowStroke.Transparency = 0.22
+local windowGradient = Instance.new("UIGradient")
+windowGradient.Rotation = 125
+windowGradient.Color = ColorSequence.new(Color3.fromRGB(28, 24, 45), Color3.fromRGB(16, 17, 27))
+windowGradient.Parent = win
+end
 local top = Instance.new("Frame")
 top.Size = UDim2.new(1, 0, 0, 38)
-top.BackgroundColor3 = PANEL
+top.BackgroundColor3 = Color3.fromRGB(37, 31, 62)
 top.BorderSizePixel = 0
 top.Parent = win
-corner(top, 12)
+corner(top, 15)
+do
+local topGradient = Instance.new("UIGradient")
+topGradient.Rotation = 0
+topGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(69, 48, 122)), ColorSequenceKeypoint.new(0.52, Color3.fromRGB(42, 37, 78)), ColorSequenceKeypoint.new(1, Color3.fromRGB(27, 31, 49))})
+topGradient.Parent = top
+end
 local topFix = Instance.new("Frame")
 topFix.Size = UDim2.new(1, 0, 0, 12)
 topFix.Position = UDim2.new(0, 0, 1, -12)
 topFix.BackgroundColor3 = PANEL
 topFix.BorderSizePixel = 0
 topFix.Parent = top
+do
+local topAccent = Instance.new("Frame")
+topAccent.Name = "AccentLine"
+topAccent.Position = UDim2.new(0, 0, 1, -2)
+topAccent.Size = UDim2.new(1, 0, 0, 2)
+topAccent.BackgroundColor3 = Color3.fromRGB(164, 129, 255)
+topAccent.BorderSizePixel = 0
+topAccent.Parent = top
+local topAccentGradient = Instance.new("UIGradient")
+topAccentGradient.Color = ColorSequence.new(Color3.fromRGB(104, 87, 255), Color3.fromRGB(72, 221, 255))
+topAccentGradient.Parent = topAccent
+end
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -90, 1, 0)
 title.Position = UDim2.new(0, 14, 0, 0)
@@ -816,7 +847,7 @@ title.Font = Enum.Font.GothamBold
 title.TextSize = 15
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.TextColor3 = TEXT
-title.Text = "MM2 Hub  <font color='#7a64ff'>v3</font>"
+title.Text = "MM2 HUB  <font color='#c6a9ff'>V4</font>"
 title.RichText = true
 title.Parent = top
 local function headBtn(txt, xoff, col)
@@ -866,7 +897,18 @@ side.Position = UDim2.new(0, 8, 0, 44)
 side.BackgroundColor3 = PANEL
 side.BorderSizePixel = 0
 side.Parent = win
-corner(side, 10)
+corner(side, 11)
+do
+local sideGradient = Instance.new("UIGradient")
+sideGradient.Rotation = 90
+sideGradient.Color = ColorSequence.new(Color3.fromRGB(35, 32, 54), Color3.fromRGB(24, 25, 38))
+sideGradient.Parent = side
+local sideStroke = Instance.new("UIStroke")
+sideStroke.Color = Color3.fromRGB(100, 88, 143)
+sideStroke.Transparency = 0.82
+sideStroke.Thickness = 1
+sideStroke.Parent = side
+end
 local sideLayout = Instance.new("UIListLayout", side)
 sideLayout.Padding = UDim.new(0, 4)
 local sidePad = Instance.new("UIPadding", side)
@@ -890,6 +932,7 @@ btn.TextColor3 = DIM
 btn.TextTruncate = Enum.TextTruncate.AtEnd
 btn.Text = icon .. "  " .. tr(name)
 btn.TextXAlignment = Enum.TextXAlignment.Left
+btn.TextYAlignment = Enum.TextYAlignment.Center
 btn.AutoButtonColor = false
 btn.Parent = side
 corner(btn, 8)
@@ -909,7 +952,10 @@ page.Parent = content
 local l = Instance.new("UIListLayout", page)
 l.Padding = UDim.new(0, 6)
 local pp = Instance.new("UIPadding", page)
-pp.PaddingRight = UDim.new(0, 6)
+pp.PaddingTop = UDim.new(0, 3)
+pp.PaddingBottom = UDim.new(0, 8)
+pp.PaddingLeft = UDim.new(0, 2)
+pp.PaddingRight = UDim.new(0, 7)
 local bar = Instance.new("Frame")
 bar.AnchorPoint = Vector2.new(0, 0.5)
 bar.Position = UDim2.new(0, -8, 0.5, 0)
@@ -948,7 +994,7 @@ l.Size = UDim2.new(1, 0, 0, 20)
 l.BackgroundTransparency = 1
 l.Font = Enum.Font.GothamBold
 l.TextSize = 11
-l.TextColor3 = ACCENT
+l.TextColor3 = Color3.fromRGB(177, 154, 255)
 l.TextXAlignment = Enum.TextXAlignment.Left
 l.Text = string.upper(tr(text))
 l.Parent = holder
@@ -973,7 +1019,14 @@ row.BackgroundColor3 = ITEM
 row.Text = ""
 row.AutoButtonColor = false
 row.Parent = page
-corner(row, 8)
+corner(row, 9)
+local rowStroke = Instance.new("UIStroke")
+rowStroke.Color = Color3.fromRGB(112, 101, 156)
+rowStroke.Thickness = 1
+rowStroke.Transparency = 0.86
+rowStroke.Parent = row
+row.MouseEnter:Connect(function() if not TOUCH_DEVICE then tween(rowStroke, 0.12, {Transparency = 0.56}) end end)
+row.MouseLeave:Connect(function() tween(rowStroke, 0.12, {Transparency = 0.86}) end)
 local lbl = Instance.new("TextLabel")
 lbl.Size = UDim2.new(1, -60, 1, 0)
 lbl.Position = UDim2.new(0, 12, 0, 0)
@@ -1099,7 +1152,14 @@ b.TextColor3 = TEXT
 b.Text = tr(text)
 b.AutoButtonColor = true
 b.Parent = page
-corner(b, 8)
+corner(b, 9)
+local buttonStroke = Instance.new("UIStroke")
+buttonStroke.Color = color or Color3.fromRGB(105, 94, 151)
+buttonStroke.Thickness = 1
+buttonStroke.Transparency = 0.76
+buttonStroke.Parent = b
+b.MouseEnter:Connect(function() if not TOUCH_DEVICE then tween(buttonStroke, 0.12, {Transparency = 0.3}) end end)
+b.MouseLeave:Connect(function() tween(buttonStroke, 0.12, {Transparency = 0.76}) end)
 local pressScale = Instance.new("UIScale")
 pressScale.Parent = b
 b.MouseButton1Down:Connect(function() tween(pressScale, 0.08, {Scale = 0.96}) end)
@@ -1296,57 +1356,47 @@ end
 end
 keepConnection(Players.PlayerRemoving:Connect(clearESP))
 local function flingPlayer(target, duration)
-if not target or target == lp or not target.Parent then return false end
+if not target or target == lp or not target.Parent then return false, "invalid target" end
+if hubClosed then return false, "hub closed" end
 local character = lp.Character
 local myHRP = character and character:FindFirstChild("HumanoidRootPart")
 local myHum = character and character:FindFirstChildOfClass("Humanoid")
-local targetHRP = getHRP(target)
-local targetHum = getHum(target)
-if not (character and myHRP and myHum and targetHRP and targetHum and targetHum.Health > 0) then return false end
+local targetCharacter = target.Character
+local targetHRP = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
+local targetHum = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
+if not (character and myHRP and myHum and myHum.Health > 0 and targetHRP and targetHum and targetHum.Health > 0) then
+return false, "character unavailable"
+end
 local originCF = myHRP.CFrame
 local originVelocity = myHRP.AssemblyLinearVelocity
 local originAngular = myHRP.AssemblyAngularVelocity
 local oldPlatformStand = myHum.PlatformStand
+local oldAutoRotate = myHum.AutoRotate
 local oldPhysical = myHRP.CustomPhysicalProperties
 local oldNoclip = state.noclip
 local partStates = {}
-for _, part in ipairs(character:GetDescendants()) do
-if part:IsA("BasePart") then
-partStates[part] = part.CanCollide
-if part.Name ~= "HumanoidRootPart" then part.CanCollide = true end
-end
-end
-myHRP.CustomPhysicalProperties = PhysicalProperties.new(100, 0.25, 0.8, 1, 1)
-myHum.PlatformStand = true
-pcall(function() myHum:ChangeState(Enum.HumanoidStateType.Physics) end)
-local started = os.clock()
 local cancelled = false
-local orbitSpeed = math.clamp(cfg.flingPower * 2.2, 12, 55)
-local spin = math.clamp(cfg.flingPower * 160, 600, 5000)
-local push = math.clamp(cfg.flingPower * 80, 500, 3500)
-activeFlingStop = function() cancelled = true end
-local ok, err = xpcall(function()
-while not cancelled and not hubClosed and os.clock() - started < math.max(0.1, duration or cfg.flingTime) do
-if not myHRP.Parent or not myHum.Parent or myHum.Health <= 0 then break end
-targetHRP = getHRP(target)
-targetHum = getHum(target)
-if not targetHRP or not targetHum or targetHum.Health <= 0 then break end
-local elapsed = os.clock() - started
-local angle = elapsed * orbitSpeed
-local radius = 1.65
-local offset = Vector3.new(math.cos(angle) * radius, 0.55 + math.sin(angle * 2) * 0.55, math.sin(angle) * radius)
-local targetPosition = targetHRP.Position
-local nextPosition = targetPosition + offset
-myHRP.CFrame = CFrame.lookAt(nextPosition, targetPosition)
-local tangent = Vector3.new(-math.sin(angle), 0.22, math.cos(angle)) * push
-myHRP.AssemblyLinearVelocity = targetHRP.AssemblyLinearVelocity + tangent + Vector3.new(0, push * 0.22, 0)
-myHRP.AssemblyAngularVelocity = Vector3.new(spin * 0.45, spin, spin * 0.35)
-RunService.Heartbeat:Wait()
+local cleaned = false
+local started = os.clock()
+local maxDuration = math.clamp(tonumber(duration) or tonumber(cfg.flingTime) or 1.2, 0.25, 4.0)
+local power = math.clamp(tonumber(cfg.flingPower) or 10, 1, 50)
+local orbitSpeed = math.clamp(power * 1.85 * math.max(0.5, tonumber(cfg.flingOrbit) or 1), 10, 72)
+local spin = math.clamp(power * 125, 500, 6200)
+local push = math.clamp(power * 72, 450, 3900)
+local radius = math.clamp(tonumber(cfg.flingRadius) or 1.8, 1.0, 4.5)
+local lift = math.clamp(tonumber(cfg.flingLift) or 0.8, 0, 3.0)
+local stopFunction = function() cancelled = true end
+local function cleanup()
+if cleaned then return end
+cleaned = true
+if activeFlingStop == stopFunction then activeFlingStop = nil end
+for part, saved in pairs(partStates) do
+if part and part.Parent then
+pcall(function()
+part.CanCollide = saved.canCollide
+part.CustomPhysicalProperties = saved.physical
+end)
 end
-end, debug.traceback)
--- Always restore the local character, including when a target respawns or the hub closes.
-for part, canCollide in pairs(partStates) do
-if part and part.Parent then pcall(function() part.CanCollide = canCollide end) end
 end
 if myHRP and myHRP.Parent then
 pcall(function()
@@ -1357,29 +1407,98 @@ myHRP.CFrame = originCF
 end)
 end
 if myHum and myHum.Parent then
+pcall(function()
 myHum.PlatformStand = oldPlatformStand
-if not oldPlatformStand then pcall(function() myHum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
+myHum.AutoRotate = oldAutoRotate
+if not oldPlatformStand then myHum:ChangeState(Enum.HumanoidStateType.GettingUp) end
+end)
 end
-if oldNoclip and not state.noclip and not hubClosed then pcall(setNoclip, true) end
-activeFlingStop = nil
-if not ok then warn("[MM2Hub] fling error: " .. tostring(err)) end
-return ok and not cancelled
+if oldNoclip and not hubClosed then pcall(setNoclip, true) end
+end
+activeFlingStop = stopFunction
+local setupOk, setupErr = pcall(function()
+if oldNoclip then setNoclip(false) end
+for _, part in ipairs(character:GetDescendants()) do
+if part:IsA("BasePart") then
+partStates[part] = {canCollide = part.CanCollide, physical = part.CustomPhysicalProperties}
+if part.Name ~= "HumanoidRootPart" then part.CanCollide = true end
+end
+end
+myHRP.CustomPhysicalProperties = PhysicalProperties.new(35, 0.15, 0.85, 1, 1)
+myHum.PlatformStand = true
+myHum.AutoRotate = false
+myHum:ChangeState(Enum.HumanoidStateType.Physics)
+end)
+if not setupOk then
+pcall(cleanup)
+return false, tostring(setupErr)
+end
+local ok, err = xpcall(function()
+while not cancelled and not hubClosed and os.clock() - started < maxDuration do
+if lp.Character ~= character or not character.Parent or not myHRP.Parent or not myHum.Parent or myHum.Health <= 0 then break end
+if target.Parent ~= Players or target.Character ~= targetCharacter then break end
+if not targetHRP.Parent or not targetHum.Parent or targetHum.Health <= 0 then break end
+local elapsed = os.clock() - started
+local angle = elapsed * orbitSpeed
+local bob = math.sin(angle * 2.4) * math.min(0.45, lift * 0.2)
+local offset = Vector3.new(math.cos(angle) * radius, 0.35 + lift * 0.25 + bob, math.sin(angle) * radius)
+local targetPosition = targetHRP.Position
+local nextPosition = targetPosition + offset
+myHRP.CFrame = CFrame.lookAt(nextPosition, targetPosition, Vector3.yAxis)
+local tangent = Vector3.new(-math.sin(angle), 0.12, math.cos(angle)) * push
+local radial = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (push * 0.12)
+local vertical = Vector3.new(0, push * (0.10 + lift * 0.035), 0)
+myHRP.AssemblyLinearVelocity = targetHRP.AssemblyLinearVelocity * 0.35 + tangent + radial + vertical
+myHRP.AssemblyAngularVelocity = Vector3.new(spin * 0.32, spin, spin * 0.24)
+RunService.Heartbeat:Wait()
+end
+end, function(message)
+if debug and type(debug.traceback) == "function" then return debug.traceback(tostring(message), 2) end
+return tostring(message)
+end)
+pcall(cleanup)
+if not ok then
+warn("[MM2Hub] fling error: " .. tostring(err))
+return false, tostring(err)
+end
+return not cancelled and not hubClosed, cancelled and "stopped" or "completed"
 end
 local function safeFling(getTarget, label, setStatusFn)
-if hubClosed or flinging then return end
+if hubClosed then return false end
+if flinging then
+if type(setStatusFn) == "function" then setStatusFn("Флинг уже выполняется", Color3.fromRGB(232, 176, 78)) end
+return false
+end
+if type(getTarget) ~= "function" then
+if type(setStatusFn) == "function" then setStatusFn("✖ Некорректный выбор цели", Color3.fromRGB(228, 96, 106)) end
+return false
+end
 flinging = true
 task.spawn(function()
+local success, message = xpcall(function()
 local target = getTarget()
-if hubClosed then flinging = false; return end
-if not target then
-if not hubClosed then setStatusFn("✖ " .. label .. ": цель не найдена") end
-else
-if not hubClosed then setStatusFn("Флинг → " .. target.Name) end
-flingPlayer(target, cfg.flingTime)
-if not hubClosed then setStatusFn("✔ Готово") end
+if hubClosed then return end
+if not (target and target.Parent == Players and target ~= lp) then
+if type(setStatusFn) == "function" then setStatusFn("✖ " .. tostring(label) .. ": цель не найдена", Color3.fromRGB(232, 176, 78)) end
+return
 end
-flinging = false
+if type(setStatusFn) == "function" then setStatusFn("Флинг → " .. target.Name, ACCENT) end
+local didFling, reason = flingPlayer(target, cfg.flingTime)
+if not hubClosed and type(setStatusFn) == "function" then
+if didFling then
+setStatusFn("✔ Флинг завершён · " .. target.Name, Color3.fromRGB(74, 200, 140))
+else
+setStatusFn("Флинг остановлен · " .. tostring(reason or "нет результата"), Color3.fromRGB(232, 176, 78))
+end
+end
+end, function(message)
+if debug and type(debug.traceback) == "function" then return debug.traceback(tostring(message), 2) end
+return tostring(message)
 end)
+flinging = false
+if not success then activeFlingStop = nil; warn("[MM2Hub] safeFling error: " .. tostring(message)) end
+end)
+return true
 end
 FEATURE.closestPlayer = function()
 local root = getHRP()
@@ -2387,20 +2506,38 @@ PAGE.visual = createTab("Visuals",  "👁")
 PAGE.move   = createTab("Movement", "🏃")
 PAGE.fling  = createTab("Fling",    "🌀")
 PAGE.misc   = createTab("Misc",     "⚙")
+REG.statusPill = Instance.new("Frame")
+REG.statusPill.Name = "StatusPill"
+REG.statusPill.Position = UDim2.new(0, 136, 1, -29)
+REG.statusPill.Size = UDim2.new(1, -150, 0, 22)
+REG.statusPill.BackgroundColor3 = Color3.fromRGB(31, 29, 45)
+REG.statusPill.BackgroundTransparency = 0.12
+REG.statusPill.BorderSizePixel = 0
+REG.statusPill.Parent = win
+corner(REG.statusPill, 8)
+REG.statusDot = Instance.new("Frame")
+REG.statusDot.Size = UDim2.fromOffset(6, 6)
+REG.statusDot.Position = UDim2.new(0, 8, 0.5, -3)
+REG.statusDot.BackgroundColor3 = Color3.fromRGB(93, 220, 159)
+REG.statusDot.BorderSizePixel = 0
+REG.statusDot.Parent = REG.statusPill
+corner(REG.statusDot, 3)
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -150, 0, 14)
-statusLbl.Position = UDim2.new(0, 136, 1, -18)
+statusLbl.Size = UDim2.new(1, -24, 1, 0)
+statusLbl.Position = UDim2.new(0, 19, 0, 0)
 statusLbl.BackgroundTransparency = 1
-statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 11
+statusLbl.Font = Enum.Font.GothamMedium
+statusLbl.TextSize = 10
 statusLbl.TextColor3 = DIM
 statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
 statusLbl.Text = tr("Готово")
-statusLbl.Parent = win
+statusLbl.Parent = REG.statusPill
 function setStatus(t, c)
 if hubClosed then return end
 statusLbl.Text = tr(t)
 statusLbl.TextColor3 = c or DIM
+REG.statusDot.BackgroundColor3 = c or Color3.fromRGB(93, 220, 159)
 end
 addSection(PAGE.combat, "Убийца")
 addToggle(PAGE.combat, "Kill Aura (нужен нож)", false, function(v) state.killAura = v end)
@@ -2734,6 +2871,7 @@ end)
 end)
 addButton(PAGE.fling, "■  Остановить текущий флинг", function()
 if activeFlingStop then activeFlingStop() end
+state.flingBatchStop = true
 state.loopFling = false
 state.loopRandomFling = false
 local selectedLoop = REG.toggles["Луп-флинг выбранного"]
@@ -2794,6 +2932,30 @@ addSection(PAGE.fling, "Быстрый флинг")
 addSlider(PAGE.fling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
 function(v) cfg.flingTime = v / 10 end)
 addSlider(PAGE.fling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
+addSlider(PAGE.fling, "Радиус обхода", 10, 45, math.floor((tonumber(cfg.flingRadius) or 1.8) * 10), function(v) cfg.flingRadius = v / 10 end)
+addSlider(PAGE.fling, "Подъём при вращении (×0.1)", 0, 30, math.floor((tonumber(cfg.flingLift) or 0.8) * 10), function(v) cfg.flingLift = v / 10 end)
+addSlider(PAGE.fling, "Скорость вращения (%)", 50, 180, math.floor((tonumber(cfg.flingOrbit) or 1) * 100), function(v) cfg.flingOrbit = v / 100 end)
+do
+local flingInfo = Instance.new("TextLabel")
+flingInfo.Size = UDim2.new(1, 0, 0, 0)
+flingInfo.AutomaticSize = Enum.AutomaticSize.Y
+flingInfo.BackgroundColor3 = Color3.fromRGB(35, 31, 51)
+flingInfo.BackgroundTransparency = 0.08
+flingInfo.Font = Enum.Font.Gotham
+flingInfo.TextSize = TOUCH_DEVICE and 11 or 12
+flingInfo.TextColor3 = DIM
+flingInfo.TextWrapped = true
+flingInfo.TextXAlignment = Enum.TextXAlignment.Left
+flingInfo.Text = "Флинг использует локальную физику персонажа. Сервер MM2 может ограничивать или отменять такие импульсы; гарантировать отбрасывание другого игрока нельзя."
+flingInfo.Parent = PAGE.fling
+corner(flingInfo, 8)
+local flingInfoPadding = Instance.new("UIPadding")
+flingInfoPadding.PaddingTop = UDim.new(0, 8)
+flingInfoPadding.PaddingBottom = UDim.new(0, 8)
+flingInfoPadding.PaddingLeft = UDim.new(0, 10)
+flingInfoPadding.PaddingRight = UDim.new(0, 10)
+flingInfoPadding.Parent = flingInfo
+end
 addButton(PAGE.fling, "🌀  Флинг шерифа", function()
 safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
 end)
@@ -2801,18 +2963,32 @@ addButton(PAGE.fling, "🌀  Флинг убийцы", function()
 safeFling(function() return findByRole("Murderer") end, "Убийца", setStatus)
 end)
 addButton(PAGE.fling, "💥  Флинг всех", function()
-if flinging then return end
+if flinging then setStatus("Флинг уже выполняется", Color3.fromRGB(232, 176, 78)); return end
 flinging = true
+state.loopFling = false
+state.loopRandomFling = false
+state.flingBatchStop = false
 task.spawn(function()
-for _, p in ipairs(Players:GetPlayers()) do
-if p ~= lp and getHRP(p) then
-setStatus("Флинг → " .. p.Name)
-pcall(flingPlayer, p, cfg.flingTime)
-task.wait(0.15)
+local completed = 0
+local ok, err = xpcall(function()
+local roster = Players:GetPlayers()
+for _, player in ipairs(roster) do
+if hubClosed or state.flingBatchStop then break end
+if player ~= lp and player.Parent == Players and getHRP(player) and getHum(player) and getHum(player).Health > 0 then
+setStatus("Флинг → " .. player.Name, ACCENT)
+local did = flingPlayer(player, cfg.flingTime)
+if did then completed += 1 end
+task.wait(0.12)
 end
 end
-setStatus("✔ Флинг всех завершён")
+end, function(message) return tostring(message) end)
 flinging = false
+state.flingBatchStop = false
+if not ok then activeFlingStop = nil end
+if not hubClosed then
+if ok then setStatus("✔ Завершено: " .. tostring(completed), Color3.fromRGB(74, 200, 140))
+else setStatus("Ошибка группового флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
+end
 end)
 end, Color3.fromRGB(150, 60, 80))
 addSection(PAGE.fling, "Выбрать игрока")
@@ -2857,9 +3033,10 @@ while state.loopFling and not hubClosed do
 local t = fl.selected
 if t and t.Parent and getHRP(t) and not flinging then
 flinging = true
-setStatus("Флинг → " .. t.Name)
-pcall(flingPlayer, t, cfg.flingTime)
+setStatus("Флинг → " .. t.Name, ACCENT)
+local ok, err = pcall(flingPlayer, t, cfg.flingTime)
 flinging = false
+if not ok then setStatus("Ошибка флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
 end
 task.wait(0.35)
 end
@@ -3133,11 +3310,11 @@ local phone = phoneLayoutActive()
 win.AnchorPoint = Vector2.new(0.5, 0.5)
 win.Position = UDim2.fromScale(0.5, 0.5)
 if phone then
-local width = math.max(280, math.floor(math.min(vp.X - 16, 760)))
-local height = math.max(260, math.floor(math.min(vp.Y - 24, vp.Y * 0.90)))
+local width = math.max(236, math.floor(math.min(vp.X - 12, 760)))
+local height = math.max(224, math.floor(math.min(vp.Y - 18, vp.Y * 0.92)))
 win.Size = UDim2.fromOffset(width, height)
-local headerHeight = math.clamp(math.floor(height * 0.075), 42, 50)
-local sideWidth = math.clamp(math.floor(width * 0.285), 82, 116)
+local headerHeight = math.clamp(math.floor(height * 0.085), 40, 50)
+local sideWidth = math.clamp(math.floor(width * 0.29), 74, 116)
 top.Size = UDim2.new(1, 0, 0, headerHeight)
 title.TextSize = 14
 hideBtn.Size = UDim2.fromOffset(32, 30)
@@ -3147,7 +3324,9 @@ closeBtn.Position = UDim2.new(1, -36, 0, 6)
 side.Size = UDim2.new(0, sideWidth, 1, -(headerHeight + 18))
 side.Position = UDim2.new(0, 8, 0, headerHeight + 6)
 content.Position = UDim2.new(0, sideWidth + 16, 0, headerHeight + 6)
-content.Size = UDim2.new(1, -(sideWidth + 24), 1, -(headerHeight + 18))
+content.Size = UDim2.new(1, -(sideWidth + 24), 1, -(headerHeight + 48))
+REG.statusPill.Position = UDim2.new(0, sideWidth + 16, 1, -29)
+REG.statusPill.Size = UDim2.new(1, -(sideWidth + 24), 0, 22)
 sideLayout.Padding = UDim.new(0, 6)
 for _, child in ipairs(side:GetChildren()) do
 if child:IsA("TextButton") then
@@ -3167,7 +3346,9 @@ closeBtn.Position = UDim2.new(1, -34, 0, 6)
 side.Size = UDim2.new(0, desktopSideSize, 1, -50)
 side.Position = UDim2.new(0, 8, 0, 44)
 content.Position = UDim2.new(0, desktopContentX, 0, 44)
-content.Size = UDim2.new(1, -144, 1, -66)
+content.Size = UDim2.new(1, -144, 1, -80)
+REG.statusPill.Position = UDim2.new(0, desktopContentX, 1, -29)
+REG.statusPill.Size = UDim2.new(1, -desktopContentX - 16, 0, 22)
 sideLayout.Padding = UDim.new(0, 4)
 for _, child in ipairs(side:GetChildren()) do
 if child:IsA("TextButton") then

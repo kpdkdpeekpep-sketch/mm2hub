@@ -4,6 +4,16 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService     = game:GetService("TweenService")
 local lp = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
+local TOUCH_DEVICE = UserInputService.TouchEnabled
+local function currentViewport()
+local camera = workspace.CurrentCamera
+return camera and camera.ViewportSize or Vector2.new(1280, 720)
+end
+local function phoneLayoutActive()
+if not TOUCH_DEVICE then return false end
+local viewport = currentViewport()
+return not UserInputService.KeyboardEnabled or math.min(viewport.X, viewport.Y) <= 900
+end
 local COMPAT = (function()
 local function getValue(name)
 local value
@@ -42,7 +52,8 @@ getnamecallmethod = getFunction("getnamecallmethod"),
 firesignal = getFunction("firesignal"),
 getconnections = getFunction("getconnections"),
 setclipboard = getFunction("setclipboard") or getFunction("toclipboard") or getFunction("set_clipboard"),
-isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled,
+isMobile = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or math.min(currentViewport().X, currentViewport().Y) <= 900),
+hasTouch = UserInputService.TouchEnabled,
 requestAvailable = requestFn ~= nil,
 }
 local rawFireTouch = getFunction("firetouchinterest") or getFunction("fireTouchInterest")
@@ -338,6 +349,10 @@ uiScale    = 100,
 uiAlpha    = 22,
 dockSize   = 60,
 dockPos    = {},
+dockSide   = "RIGHT",
+dockGap    = 8,
+dockAlpha  = 25,
+dockCompact = false,
 fov        = 200,
 smooth     = 35,
 predict    = 8,
@@ -495,7 +510,7 @@ langScreen.Parent = gui
 local langCard = Instance.new("Frame")
 langCard.AnchorPoint = Vector2.new(0.5, 0.5)
 langCard.Position = UDim2.fromScale(0.5, 0.5)
-langCard.Size = UDim2.new(0, 430, 0, 215)
+langCard.Size = TOUCH_DEVICE and UDim2.new(0.94, 0, 0, 205) or UDim2.new(0, 430, 0, 215)
 langCard.BackgroundColor3 = Color3.fromRGB(28, 28, 42)
 langCard.BorderSizePixel = 0
 langCard.ZIndex = 101
@@ -529,14 +544,14 @@ languageChosen = true
 gui:Destroy()
 end)
 local flagSpecs = {
-RU = {label = "РУССКИЙ · RU", image = "rbxassetid://133934946697167", x = 45},
-EN = {label = "USA · ENGLISH", image = "rbxassetid://138400992166065", x = 245},
+RU = {label = "РУССКИЙ · RU", image = "rbxassetid://133934946697167", x = TOUCH_DEVICE and 0.06 or 45},
+EN = {label = "USA · ENGLISH", image = "rbxassetid://138400992166065", x = TOUCH_DEVICE and 0.52 or 245},
 }
 local function makeFlagChoice(code)
 local spec = flagSpecs[code]
 local hit = Instance.new("TextButton")
-hit.Size = UDim2.new(0, 140, 0, 130)
-hit.Position = UDim2.new(0, spec.x, 0, 65)
+hit.Size = TOUCH_DEVICE and UDim2.new(0.42, 0, 0, 122) or UDim2.new(0, 140, 0, 130)
+hit.Position = TOUCH_DEVICE and UDim2.new(spec.x, 0, 0, 65) or UDim2.new(0, spec.x, 0, 65)
 hit.BackgroundColor3 = Color3.fromRGB(40, 40, 58)
 hit.BackgroundTransparency = 0.25
 hit.Text = ""
@@ -548,7 +563,7 @@ stroke(hit, Color3.fromRGB(75, 75, 105), 1)
 local flag = Instance.new("ImageLabel")
 flag.AnchorPoint = Vector2.new(0.5, 0)
 flag.Position = UDim2.new(0.5, 0, 0, 12)
-flag.Size = UDim2.new(0, 100, 0, 65)
+flag.Size = TOUCH_DEVICE and UDim2.new(0.82, 0, 0, 58) or UDim2.new(0, 100, 0, 65)
 flag.BackgroundTransparency = 1
 flag.Image = spec.image
 flag.ScaleType = Enum.ScaleType.Fit
@@ -556,10 +571,10 @@ flag.ZIndex = 105
 flag.Parent = hit
 local caption = Instance.new("TextLabel")
 caption.Size = UDim2.new(1, -8, 0, 28)
-caption.Position = UDim2.new(0, 4, 0, 88)
+caption.Position = UDim2.new(0, 4, 0, TOUCH_DEVICE and 82 or 88)
 caption.BackgroundTransparency = 1
 caption.Font = Enum.Font.GothamBold
-caption.TextSize = 12
+caption.TextSize = TOUCH_DEVICE and 11 or 12
 caption.TextColor3 = Color3.fromRGB(245, 245, 255)
 caption.Text = spec.label
 caption.ZIndex = 105
@@ -788,7 +803,8 @@ or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
 end
 local side = Instance.new("ScrollingFrame")
-side.ScrollBarThickness = 0
+side.ScrollBarThickness = TOUCH_DEVICE and 3 or 0
+side.Active = true
 side.AutomaticCanvasSize = Enum.AutomaticSize.Y
 side.CanvasSize = UDim2.new()
 side.Size = UDim2.new(0, 120, 1, -50)
@@ -811,12 +827,13 @@ content.Parent = win
 local tabs = {}
 local function createTab(name, icon)
 local btn = Instance.new("TextButton")
-btn.Size = UDim2.new(1, 0, 0, 32)
+btn.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 42 or 32)
 btn.BackgroundColor3 = ITEM
 btn.BackgroundTransparency = 1
 btn.Font = Enum.Font.GothamSemibold
-btn.TextSize = 13
+btn.TextSize = TOUCH_DEVICE and 11 or 13
 btn.TextColor3 = DIM
+btn.TextTruncate = Enum.TextTruncate.AtEnd
 btn.Text = icon .. "  " .. tr(name)
 btn.TextXAlignment = Enum.TextXAlignment.Left
 btn.AutoButtonColor = false
@@ -828,8 +845,9 @@ local page = Instance.new("ScrollingFrame")
 page.Size = UDim2.new(1, 0, 1, 0)
 page.BackgroundTransparency = 1
 page.BorderSizePixel = 0
-page.ScrollBarThickness = 3
+page.ScrollBarThickness = TOUCH_DEVICE and 5 or 3
 page.ScrollBarImageColor3 = ACCENT
+page.Active = true
 page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 page.CanvasSize = UDim2.new()
 page.Visible = false
@@ -896,7 +914,7 @@ lg.Parent = line
 end
 local function addToggle(page, text, default, callback)
 local row = Instance.new("TextButton")
-row.Size = UDim2.new(1, 0, 0, 36)
+row.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 44 or 36)
 row.BackgroundColor3 = ITEM
 row.Text = ""
 row.AutoButtonColor = false
@@ -907,9 +925,10 @@ lbl.Size = UDim2.new(1, -60, 1, 0)
 lbl.Position = UDim2.new(0, 12, 0, 0)
 lbl.BackgroundTransparency = 1
 lbl.Font = Enum.Font.GothamMedium
-lbl.TextSize = 13
+lbl.TextSize = TOUCH_DEVICE and 12 or 13
 lbl.TextColor3 = TEXT
 lbl.TextXAlignment = Enum.TextXAlignment.Left
+lbl.TextTruncate = Enum.TextTruncate.AtEnd
 lbl.Text = tr(text)
 lbl.Parent = row
 local pill = Instance.new("Frame")
@@ -932,14 +951,14 @@ tween(knob, 0.15, {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 
 tween(lbl, 0.15, {TextColor3 = on and Color3.fromRGB(196, 184, 255) or TEXT})
 if not silent then callback(on) end
 end
-row.MouseButton1Click:Connect(function() set(not on) end)
+row.Activated:Connect(function() set(not on) end)
 if default then set(true) end
 REG.toggles[text] = {set = set, get = function() return on end}
 return set
 end
 local function addSlider(page, text, min, max, default, callback)
 local row = Instance.new("Frame")
-row.Size = UDim2.new(1, 0, 0, 50)
+row.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 58 or 50)
 row.BackgroundColor3 = ITEM
 row.Parent = page
 corner(row, 8)
@@ -948,9 +967,10 @@ lbl.Size = UDim2.new(1, -70, 0, 24)
 lbl.Position = UDim2.new(0, 12, 0, 2)
 lbl.BackgroundTransparency = 1
 lbl.Font = Enum.Font.GothamMedium
-lbl.TextSize = 13
+lbl.TextSize = TOUCH_DEVICE and 12 or 13
 lbl.TextColor3 = TEXT
 lbl.TextXAlignment = Enum.TextXAlignment.Left
+lbl.TextTruncate = Enum.TextTruncate.AtEnd
 lbl.Text = tr(text)
 lbl.Parent = row
 local val = Instance.new("TextLabel")
@@ -963,8 +983,9 @@ val.TextColor3 = ACCENT
 val.TextXAlignment = Enum.TextXAlignment.Right
 val.Parent = row
 local bar = Instance.new("Frame")
-bar.Size = UDim2.new(1, -24, 0, 6)
-bar.Position = UDim2.new(0, 12, 0, 34)
+bar.Size = UDim2.new(1, -24, 0, TOUCH_DEVICE and 8 or 6)
+bar.Position = UDim2.new(0, 12, 0, TOUCH_DEVICE and 40 or 34)
+bar.Active = true
 bar.BackgroundColor3 = Color3.fromRGB(65, 65, 85)
 bar.Parent = row
 corner(bar, 3)
@@ -976,7 +997,7 @@ corner(fill, 3)
 local current = default
 local knob = Instance.new("Frame")
 knob.AnchorPoint = Vector2.new(0.5, 0.5)
-knob.Size = UDim2.new(0, 12, 0, 12)
+knob.Size = TOUCH_DEVICE and UDim2.new(0, 18, 0, 18) or UDim2.new(0, 12, 0, 12)
 knob.BackgroundColor3 = Color3.new(1, 1, 1)
 knob.BorderSizePixel = 0
 knob.ZIndex = 2
@@ -1016,10 +1037,10 @@ return setValue
 end
 local function addButton(page, text, callback, color)
 local b = Instance.new("TextButton")
-b.Size = UDim2.new(1, 0, 0, 34)
+b.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 44 or 34)
 b.BackgroundColor3 = color or ITEM
 b.Font = Enum.Font.GothamSemibold
-b.TextSize = 13
+b.TextSize = TOUCH_DEVICE and 12 or 13
 b.TextColor3 = TEXT
 b.Text = tr(text)
 b.AutoButtonColor = true
@@ -1030,7 +1051,7 @@ pressScale.Parent = b
 b.MouseButton1Down:Connect(function() tween(pressScale, 0.08, {Scale = 0.96}) end)
 b.MouseButton1Up:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
 b.MouseLeave:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
-b.MouseButton1Click:Connect(function() callback(b) end)
+b.Activated:Connect(function() callback(b) end)
 return b
 end
 local function killAuraTick()
@@ -1111,7 +1132,7 @@ bg.Parent = myHRP
 flyObjs = {bv, bg}
 conns.fly = RunService.RenderStepped:Connect(function()
 local cam, hum = workspace.CurrentCamera, getHum()
-if hum then hum.PlatformStand = true end
+if hum then hum.PlatformStand = not TOUCH_DEVICE end
 local K, d = Enum.KeyCode, Vector3.zero
 if UserInputService:IsKeyDown(K.W) then d += cam.CFrame.LookVector end
 if UserInputService:IsKeyDown(K.S) then d -= cam.CFrame.LookVector end
@@ -2515,10 +2536,79 @@ blur.Size = cfg.blur
 blur.Parent = Lighting
 local menuScale = Instance.new("UIScale")
 menuScale.Parent = win
+local desktopWindowSize = Vector2.new(520, 380)
+local desktopSideSize = 120
+local desktopContentX = 136
 local function baseScale()
-local vp = workspace.CurrentCamera.ViewportSize
+local vp = currentViewport()
+if phoneLayoutActive() then return math.clamp(cfg.uiScale / 100, 0.78, 1) end
 return math.clamp(math.min(vp.X / 600, vp.Y / 420), 0.5, 1) * (cfg.uiScale / 100)
 end
+local function applyResponsiveMenu()
+if hubClosed or not win or not win.Parent then return end
+local vp = currentViewport()
+local phone = phoneLayoutActive()
+win.AnchorPoint = Vector2.new(0.5, 0.5)
+win.Position = UDim2.fromScale(0.5, 0.5)
+if phone then
+local width = math.max(280, math.floor(math.min(vp.X - 16, 760)))
+local height = math.max(260, math.floor(math.min(vp.Y - 24, vp.Y * 0.90)))
+win.Size = UDim2.fromOffset(width, height)
+local headerHeight = math.clamp(math.floor(height * 0.075), 42, 50)
+local sideWidth = math.clamp(math.floor(width * 0.285), 82, 116)
+top.Size = UDim2.new(1, 0, 0, headerHeight)
+title.TextSize = 14
+hideBtn.Size = UDim2.fromOffset(32, 30)
+closeBtn.Size = UDim2.fromOffset(32, 30)
+hideBtn.Position = UDim2.new(1, -72, 0, 6)
+closeBtn.Position = UDim2.new(1, -36, 0, 6)
+side.Size = UDim2.new(0, sideWidth, 1, -(headerHeight + 18))
+side.Position = UDim2.new(0, 8, 0, headerHeight + 6)
+content.Position = UDim2.new(0, sideWidth + 16, 0, headerHeight + 6)
+content.Size = UDim2.new(1, -(sideWidth + 24), 1, -(headerHeight + 18))
+sideLayout.Padding = UDim.new(0, 6)
+for _, child in ipairs(side:GetChildren()) do
+if child:IsA("TextButton") then
+child.Size = UDim2.new(1, 0, 0, 42)
+child.TextSize = 11
+end
+end
+menuScale.Scale = baseScale()
+else
+win.Size = UDim2.fromOffset(desktopWindowSize.X, desktopWindowSize.Y)
+top.Size = UDim2.new(1, 0, 0, 38)
+title.TextSize = 15
+hideBtn.Size = UDim2.fromOffset(26, 26)
+closeBtn.Size = UDim2.fromOffset(26, 26)
+hideBtn.Position = UDim2.new(1, -66, 0, 6)
+closeBtn.Position = UDim2.new(1, -34, 0, 6)
+side.Size = UDim2.new(0, desktopSideSize, 1, -50)
+side.Position = UDim2.new(0, 8, 0, 44)
+content.Position = UDim2.new(0, desktopContentX, 0, 44)
+content.Size = UDim2.new(1, -144, 1, -66)
+sideLayout.Padding = UDim.new(0, 4)
+for _, child in ipairs(side:GetChildren()) do
+if child:IsA("TextButton") then
+child.Size = UDim2.new(1, 0, 0, 32)
+child.TextSize = 13
+end
+end
+menuScale.Scale = baseScale()
+end
+end
+applyResponsiveMenu()
+keepConnection(RunService.RenderStepped:Connect(function()
+local camera = workspace.CurrentCamera
+if camera and not hubClosed then
+local vp = camera.ViewportSize
+local last = REG.lastViewport
+if not last or last.X ~= vp.X or last.Y ~= vp.Y then
+REG.lastViewport = vp
+applyResponsiveMenu()
+if REG.layout then REG.layout() end
+end
+end
+end))
 menuScale.Scale = baseScale() * 0.88
 tween(menuScale, 0.35, {Scale = baseScale()})
 local hidden = false
@@ -2546,12 +2636,12 @@ end)
 do
 local toast = Instance.new("TextLabel")
 toast.AnchorPoint = Vector2.new(0.5, 1)
-toast.Position = UDim2.new(0.5, 0, 1, -24)
-toast.Size = UDim2.new(0, 340, 0, 28)
+toast.Position = UDim2.new(0.5, 0, 1, TOUCH_DEVICE and -54 or -24)
+toast.Size = TOUCH_DEVICE and UDim2.new(0.90, 0, 0, 36) or UDim2.new(0, 340, 0, 28)
 toast.BackgroundColor3 = PANEL
 toast.BackgroundTransparency = 0.15
 toast.Font = Enum.Font.GothamMedium
-toast.TextSize = 13
+toast.TextSize = TOUCH_DEVICE and 12 or 13
 toast.TextColor3 = TEXT
 toast.Visible = false
 toast.Parent = gui
@@ -2573,6 +2663,8 @@ end
 end
 do
 local en = {
+["Телефон: меню подстраивается под портретную и альбомную ориентацию. Для движения используйте стандартный джойстик Roblox; в режиме полёта кнопки ▲ и ▼ отвечают за высоту. Перетащите экранные кнопки через режим ✥."] = "Phone: the menu adapts to portrait and landscape screens. Use the standard Roblox joystick to move; while flying, ▲ and ▼ control altitude. Drag on-screen buttons with the ✥ edit control.",
+["Телефон"] = "Phone", ["Компактные подписи кнопок"] = "Compact button labels", ["Прозрачность кнопок"] = "Button transparency", ["Расстояние между кнопками"] = "Button spacing", ["⇄  Перенести панель на другую сторону"] = "⇄  Move dock to the other side", ["↺  Сбросить расположение панели"] = "↺  Reset dock position", ["⛶  Подогнать меню под экран"] = "⛶  Fit menu to screen",
 ["Свернуть"] = "Collapse", ["Двигать"] = "Move", ["Взять пистолет"] = "Grab gun",
 ["Выстрел в убийцу"] = "Shoot murderer", ["Авто-фарм"] = "Auto-farm", ["Флинг убийцы"] = "Fling murderer",
 ["Флинг шерифа"] = "Fling sheriff", ["Спид-глич"] = "Speed glitch", ["Полёт"] = "Fly",
@@ -2598,6 +2690,7 @@ local en = {
 ["✔ Положение кнопок сохранено"] = "✔ Button positions saved",
 }
 local de = {
+["Телефон"] = "Telefon", ["Компактные подписи кнопок"] = "Kompakte Tastenbeschriftung", ["Прозрачность кнопок"] = "Tastentransparenz", ["Расстояние между кнопками"] = "Tastenabstand", ["⇄  Перенести панель на другую сторону"] = "⇄  Leiste auf die andere Seite", ["↺  Сбросить расположение панели"] = "↺  Leistenposition zurücksetzen", ["⛶  Подогнать меню под экран"] = "⛶  Menü an Bildschirm anpassen",
 ["Свернуть"] = "Einklappen", ["Двигать"] = "Verschieben", ["Взять пистолет"] = "Pistole holen",
 ["Выстрел в убийцу"] = "Mörder beschießen", ["Авто-фарм"] = "Auto-Farm", ["Флинг убийцы"] = "Mörder-Fling",
 ["Флинг шерифа"] = "Sheriff-Fling", ["Спид-глич"] = "Speed-Glitch", ["Полёт"] = "Fliegen",
@@ -2641,21 +2734,49 @@ return i.UserInputType == Enum.UserInputType.Touch
 or i.UserInputType == Enum.UserInputType.MouseButton1
 end
 REG.layout = function()
-local vp = workspace.CurrentCamera.ViewportSize
-local size, gap = cfg.dockSize, 8
+local vp = currentViewport()
+local phone = phoneLayoutActive()
+local size = math.clamp(tonumber(cfg.dockSize) or 60, phone and 46 or 40, phone and 76 or 90)
+local gap = math.clamp(tonumber(cfg.dockGap) or 8, 4, 18)
+local margin = phone and 8 or 10
+local topSafe = phone and 64 or 8
+local bottomSafe = phone and 92 or 8
 local list = REG.dockButtons
-local perCol = math.max(1, math.floor((vp.Y - 56) / (size + gap)))
+local usableHeight = math.max(vp.Y - topSafe - bottomSafe, size + gap)
+local perCol = math.max(1, math.floor(usableHeight / (size + gap)))
 if type(cfg.dockPos) ~= "table" then cfg.dockPos = {} end
 for idx, item in ipairs(list) do
 local b = item.btn
 b.Size = UDim2.fromOffset(size, size)
+b.BackgroundTransparency = math.clamp((tonumber(cfg.dockAlpha) or 25) / 100, 0, 0.8)
 local saved = cfg.dockPos[item.key]
 if type(saved) == "table" and type(saved.x) == "number" and type(saved.y) == "number" then
-b.Position = UDim2.new(math.clamp(saved.x, 0, 1), 0, math.clamp(saved.y, 0, 1), 0)
+local maxX = math.max(0, (vp.X - size - 2) / math.max(vp.X, 1))
+local maxY = math.max(0, (vp.Y - size - 2) / math.max(vp.Y, 1))
+local x = math.clamp(saved.x, 0, maxX)
+local y = math.clamp(saved.y, 0, maxY)
+b.Position = UDim2.new(x, 0, y, 0)
 else
 local c = math.floor((idx - 1) / perCol)
 local r = (idx - 1) % perCol
-b.Position = UDim2.new(0, vp.X - 10 - (c + 1) * (size + gap) + gap, 0, 8 + r * (size + gap))
+local fromLeft = string.upper(tostring(cfg.dockSide or "RIGHT")) == "LEFT"
+local x
+if fromLeft then
+x = margin + c * (size + gap)
+else
+x = vp.X - margin - (c + 1) * (size + gap) + gap
+end
+local y = topSafe + r * (size + gap)
+x = math.clamp(x, 2, math.max(vp.X - size - 2, 2))
+y = math.clamp(y, 2, math.max(vp.Y - size - 2, 2))
+b.Position = UDim2.fromOffset(x, y)
+end
+local icon = b:FindFirstChild("DockIcon")
+if icon then icon.TextSize = phone and math.clamp(math.floor(size * 0.36), 18, 27) or 22 end
+local label = b:FindFirstChild("DockLabel")
+if label then
+label.Visible = not cfg.dockCompact
+label.TextSize = phone and 9 or 10
 end
 end
 end
@@ -2683,8 +2804,18 @@ cfg.dockPos[d.key] = {x = d.b.Position.X.Scale, y = d.b.Position.Y.Scale}
 end
 end
 end))
-keepConnection(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+local function bindViewportCamera(camera)
+if not camera then return end
+keepConnection(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 if REG.layout then REG.layout() end
+if applyResponsiveMenu then applyResponsiveMenu() end
+end))
+end
+bindViewportCamera(workspace.CurrentCamera)
+keepConnection(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+bindViewportCamera(workspace.CurrentCamera)
+if REG.layout then REG.layout() end
+if applyResponsiveMenu then applyResponsiveMenu() end
 end))
 local function mobileButton(icon, label, onClick, getOn, isExtra, hint, quiet)
 order += 1
@@ -2692,7 +2823,7 @@ local b = Instance.new("TextButton")
 b.LayoutOrder = order
 b.Size = UDim2.fromOffset(cfg.dockSize, cfg.dockSize)
 b.BackgroundColor3 = COLOR_IDLE_BG
-b.BackgroundTransparency = 0.25
+b.BackgroundTransparency = math.clamp((tonumber(cfg.dockAlpha) or 25) / 100, 0, 0.8)
 b.AutoButtonColor = false
 b.Text = ""
 b.ZIndex = 31
@@ -2704,22 +2835,25 @@ s.Thickness = 2
 s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 s.Parent = b
 local ic = Instance.new("TextLabel")
+ic.Name = "DockIcon"
 ic.Position = UDim2.new(0, 0, 0, 3)
 ic.Size = UDim2.new(1, 0, 0.5, 0)
 ic.BackgroundTransparency = 1
 ic.Font = Enum.Font.GothamBold
-ic.TextSize = 22
+ic.TextSize = TOUCH_DEVICE and 23 or 22
 ic.TextColor3 = TEXT
 ic.Text = icon
 ic.ZIndex = 32
 ic.Parent = b
 local lb = Instance.new("TextLabel")
+lb.Name = "DockLabel"
 lb.Position = UDim2.new(0, 3, 0.5, 0)
 lb.Size = UDim2.new(1, -6, 0.5, -3)
 lb.BackgroundTransparency = 1
 lb.Font = Enum.Font.GothamSemibold
-lb.TextSize = 10
+lb.TextSize = TOUCH_DEVICE and 9 or 10
 lb.TextWrapped = true
+lb.Visible = not cfg.dockCompact
 lb.TextColor3 = Color3.fromRGB(205, 205, 225)
 lb.Text = tr(label)
 lb.ZIndex = 32
@@ -2764,7 +2898,8 @@ local b = mobileButton(icon, label, function() end, function() return state[key]
 b.InputBegan:Connect(function(i) if REG.isPress(i) and not REG.dockEdit then state[key] = true end end)
 b.InputEnded:Connect(function(i) if REG.isPress(i) then state[key] = false end end)
 end
-mobileButton("☰", "Меню", toggleMenu, nil, false, "Открыть или скрыть меню", true):SetAttribute("always", true)
+local dockMenuButton = mobileButton("☰", "Меню", toggleMenu, nil, false, "Открыть или скрыть меню", true)
+dockMenuButton:SetAttribute("always", true)
 local collapsed = false
 local collapseBtn = mobileButton("👁", "Свернуть", function()
 collapsed = not collapsed
@@ -2808,11 +2943,13 @@ holdButton("▲", "Вверх", "flyUp", "Держи: лететь вверх")
 holdButton("▼", "Вниз", "flyDown", "Держи: лететь вниз")
 mobileButton("⏹", "Стоп анимации", function() stopAnim() end, nil, true, "Остановить эмоцию")
 REG.layout()
+local openMenuButton
 do
 local openBtn = Instance.new("ImageButton")
+openMenuButton = openBtn
 openBtn.Name = "DeltaOpenButton"
-openBtn.Size = UDim2.new(0, 44, 0, 44)
-openBtn.Position = UDim2.new(0, 12, 0.5, -22)
+openBtn.Size = TOUCH_DEVICE and UDim2.fromOffset(52, 52) or UDim2.fromOffset(44, 44)
+openBtn.Position = TOUCH_DEVICE and UDim2.new(0, 12, 0.78, 0) or UDim2.new(0, 12, 0.5, -22)
 openBtn.BackgroundColor3 = Color3.fromRGB(26, 22, 44)
 openBtn.BackgroundTransparency = 0.25
 openBtn.Image = "rbxassetid://116847077757992"
@@ -2838,7 +2975,7 @@ openBtn.InputBegan:Connect(function(i)
 if i.UserInputType == Enum.UserInputType.MouseButton1
 or i.UserInputType == Enum.UserInputType.Touch then
 dragging, moved = true, false
-startMouse, startPos = i.Position, openBtn.Position
+startMouse, startPos = i.Position, openBtn.AbsolutePosition
 end
 end)
 keepConnection(UserInputService.InputChanged:Connect(function(i)
@@ -2847,8 +2984,11 @@ or i.UserInputType == Enum.UserInputType.Touch) then
 local d = i.Position - startMouse
 if d.Magnitude > 6 then moved = true end
 if moved then
-openBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
-startPos.Y.Scale, startPos.Y.Offset + d.Y)
+local vp = currentViewport()
+local size = openBtn.AbsoluteSize
+local x = math.clamp(startPos.X + d.X, 4, math.max(vp.X - size.X - 4, 4))
+local y = math.clamp(startPos.Y + d.Y, 4, math.max(vp.Y - size.Y - 4, 4))
+openBtn.Position = UDim2.fromOffset(x, y)
 end
 end
 end))
@@ -2904,10 +3044,15 @@ if gui and gui.Parent then gui:Destroy() end
 end
 local dockOn = true
 local function applyDock()
-for _, eb in ipairs(extraButtons) do eb.Visible = dockOn and not collapsed end
-collapseBtn.Visible = dockOn
-if REG.editBtn then REG.editBtn.Visible = dockOn end
+local hideActions = TOUCH_DEVICE and win.Visible
+for _, eb in ipairs(extraButtons) do eb.Visible = dockOn and not collapsed and not hideActions end
+collapseBtn.Visible = dockOn and not hideActions
+if REG.editBtn then REG.editBtn.Visible = dockOn and not hideActions end
+dockMenuButton.Visible = true
+if openMenuButton then openMenuButton.Visible = not TOUCH_DEVICE and not win.Visible end
 end
+win:GetPropertyChangedSignal("Visible"):Connect(applyDock)
+applyDock()
 addToggle(pMisc, "Экранные кнопки (☰ остаётся)", true, function(v)
 dockOn = v
 applyDock()
@@ -3025,6 +3170,7 @@ if not hidden then blur.Size = v end
 end)
 addSlider(pMisc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
 cfg.uiScale = v
+applyResponsiveMenu()
 if not hidden then menuScale.Scale = baseScale() end
 end)
 addSlider(pMisc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
@@ -3040,6 +3186,63 @@ cfg.dockPos = {}
 if REG.layout then REG.layout() end
 setStatus("✔ Кнопки возвращены на место", Color3.fromRGB(74, 200, 140))
 end)
+if TOUCH_DEVICE then
+local pMobile = createTab("Телефон", "📱")
+addSection(pMobile, "Панель быстрого доступа")
+addSlider(pMobile, "Размер кнопок", 44, 80, cfg.dockSize, function(v)
+cfg.dockSize = v
+if REG.layout then REG.layout() end
+end)
+addToggle(pMobile, "Компактные подписи кнопок", cfg.dockCompact, function(v)
+cfg.dockCompact = v
+if REG.layout then REG.layout() end
+end)
+addSlider(pMobile, "Прозрачность кнопок", 0, 75, cfg.dockAlpha, function(v)
+cfg.dockAlpha = v
+if REG.layout then REG.layout() end
+end)
+addSlider(pMobile, "Расстояние между кнопками", 4, 18, cfg.dockGap, function(v)
+cfg.dockGap = v
+if REG.layout then REG.layout() end
+end)
+addButton(pMobile, "⇄  Перенести панель на другую сторону", function()
+cfg.dockSide = string.upper(tostring(cfg.dockSide)) == "LEFT" and "RIGHT" or "LEFT"
+cfg.dockPos = {}
+if REG.layout then REG.layout() end
+setStatus(cfg.dockSide == "LEFT" and "Панель расположена слева" or "Панель расположена справа", ACCENT)
+end, ACCENT)
+addButton(pMobile, "↺  Сбросить расположение панели", function()
+cfg.dockPos = {}
+if REG.layout then REG.layout() end
+setStatus("✔ Положение панели сброшено", Color3.fromRGB(74, 200, 140))
+end)
+addSection(pMobile, "Размер и ориентация")
+addButton(pMobile, "⛶  Подогнать меню под экран", function()
+applyResponsiveMenu()
+if REG.layout then REG.layout() end
+setStatus("✔ Размер меню обновлён", Color3.fromRGB(74, 200, 140))
+end, ACCENT)
+local mobileInfo = Instance.new("TextLabel")
+mobileInfo.Size = UDim2.new(1, 0, 0, 0)
+mobileInfo.AutomaticSize = Enum.AutomaticSize.Y
+mobileInfo.BackgroundColor3 = ITEM
+mobileInfo.BackgroundTransparency = 0.15
+mobileInfo.Font = Enum.Font.Gotham
+mobileInfo.TextSize = 12
+mobileInfo.TextColor3 = TEXT
+mobileInfo.TextWrapped = true
+mobileInfo.TextXAlignment = Enum.TextXAlignment.Left
+mobileInfo.TextYAlignment = Enum.TextYAlignment.Top
+mobileInfo.Text = tr("Телефон: меню подстраивается под портретную и альбомную ориентацию. Для движения используйте стандартный джойстик Roblox; в режиме полёта кнопки ▲ и ▼ отвечают за высоту. Перетащите экранные кнопки через режим ✥.")
+mobileInfo.Parent = pMobile
+local mobileInfoPad = Instance.new("UIPadding")
+mobileInfoPad.PaddingTop = UDim.new(0, 10)
+mobileInfoPad.PaddingBottom = UDim.new(0, 10)
+mobileInfoPad.PaddingLeft = UDim.new(0, 12)
+mobileInfoPad.PaddingRight = UDim.new(0, 12)
+mobileInfoPad.Parent = mobileInfo
+corner(mobileInfo, 8)
+end
 local GALLERY_URL = "https://kpdkdpeekpep-sketch.github.io/-/"
 local GRADIENTS = {
 {"Сумрак", Color3.fromRGB(78, 72, 124),  Color3.fromRGB(16, 16, 28)},
@@ -3308,6 +3511,7 @@ if r and type(val) == "number" then pcall(r.set, val) end
 end
 end
 pcall(applyGradient, cfg.bgGradient)
+if applyResponsiveMenu then pcall(applyResponsiveMenu) end
 if REG.layout then pcall(REG.layout) end
 pcall(function() voteBox.Text = table.concat(cfg.voteWords, ", ") end)
 if data.farmOffset == "Z+4" or data.farmOffset == "Y-4" then

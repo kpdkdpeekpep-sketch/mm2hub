@@ -327,6 +327,11 @@ local function tr(value)
 if type(value) ~= "string" or LANGUAGE == "RU" then return value end
 local dict = TRANSLATIONS[LANGUAGE]
 if dict and dict[value] then return dict[value] end
+local showPrefix = "Показывать: "
+if value:sub(1, #showPrefix) == showPrefix then
+local translatedPrefix = LANGUAGE == "EN" and "Show: " or "Anzeigen: "
+return translatedPrefix .. tr(value:sub(#showPrefix + 1))
+end
 local prefixes = STATUS_PREFIXES[LANGUAGE]
 if prefixes then
 for source, replacement in pairs(prefixes) do
@@ -353,6 +358,7 @@ dockSide   = "RIGHT",
 dockGap    = 8,
 dockAlpha  = 25,
 dockCompact = false,
+dockHidden = {},
 fov        = 200,
 smooth     = 35,
 predict    = 8,
@@ -427,6 +433,7 @@ end
 end)
 end
 loadSettings()
+if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 local FARM_ROTATION = CFrame.Angles(math.rad(90), 0, 0)
 local farmOffsetMode = "Y-4"
 local function getFarmOffset()
@@ -443,6 +450,7 @@ aim=false, aimHold=false, aimKillerOnly=true, autoShoot=false, wallbang=false,
 farm=false,
 speedGlitch=false, flyUp=false, flyDown=false, troll=false,
 antiFling=false, antiKick=false, antiAfk=false, autoVote=false, touchFling=false, loopFling=false,
+godlyVisual=false,
 }
 local conns, flyObjs = {}, {}
 local flinging = false
@@ -2184,6 +2192,107 @@ setStatus("✖ Введи числовой ID анимации", Color3.fromRGB(
 end
 end, ACCENT)
 end
+local godlyFxTool, godlyFxObjects = nil, {}
+local function clearGodlyVisual()
+for _, object in ipairs(godlyFxObjects) do
+if object and object.Parent then pcall(function() object:Destroy() end) end
+end
+table.clear(godlyFxObjects)
+godlyFxTool = nil
+end
+local function updateGodlyVisual()
+if not state.godlyVisual then
+if godlyFxTool then clearGodlyVisual() end
+return
+end
+local character = lp.Character
+local knife = character and character:FindFirstChild("Knife")
+local handle = knife and knife:FindFirstChild("Handle")
+if not knife or not handle or not handle:IsA("BasePart") then
+if godlyFxTool then clearGodlyVisual() end
+return
+end
+if godlyFxTool == knife and #godlyFxObjects > 0 then return end
+clearGodlyVisual()
+godlyFxTool = knife
+local highlight = Instance.new("Highlight")
+highlight.Name = "MM2HubGodlyHighlight"
+highlight.Adornee = handle
+highlight.FillColor = Color3.fromRGB(143, 87, 255)
+highlight.OutlineColor = Color3.fromRGB(255, 218, 112)
+highlight.FillTransparency = 0.72
+highlight.OutlineTransparency = 0.04
+highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+highlight.Parent = espFolder
+table.insert(godlyFxObjects, highlight)
+local light = Instance.new("PointLight")
+light.Name = "MM2HubGodlyLight"
+light.Color = Color3.fromRGB(255, 205, 105)
+light.Brightness = 1.6
+light.Range = 9
+light.Shadows = false
+light.Parent = handle
+table.insert(godlyFxObjects, light)
+local attachment = Instance.new("Attachment")
+attachment.Name = "MM2HubGodlyAttachment"
+attachment.Parent = handle
+table.insert(godlyFxObjects, attachment)
+local particles = Instance.new("ParticleEmitter")
+particles.Name = "MM2HubGodlySparkles"
+particles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+particles.Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 222, 125)),
+ColorSequenceKeypoint.new(0.5, Color3.fromRGB(174, 105, 255)),
+ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 222, 125)),
+})
+particles.LightEmission = 1
+particles.Rate = 10
+particles.Lifetime = NumberRange.new(0.55, 1.0)
+particles.Speed = NumberRange.new(0.12, 0.55)
+particles.SpreadAngle = Vector2.new(180, 180)
+particles.RotSpeed = NumberRange.new(-65, 65)
+particles.Size = NumberSequence.new({
+NumberSequenceKeypoint.new(0, 0.12),
+NumberSequenceKeypoint.new(0.5, 0.27),
+NumberSequenceKeypoint.new(1, 0),
+})
+particles.Transparency = NumberSequence.new({
+NumberSequenceKeypoint.new(0, 0.12),
+NumberSequenceKeypoint.new(1, 1),
+})
+particles.Parent = attachment
+table.insert(godlyFxObjects, particles)
+local billboard = Instance.new("BillboardGui")
+billboard.Name = "MM2HubGodlyLabel"
+billboard.Adornee = handle
+billboard.Size = UDim2.fromOffset(112, 26)
+billboard.StudsOffset = Vector3.new(0, 1.25, 0)
+billboard.AlwaysOnTop = true
+billboard.MaxDistance = 65
+billboard.Parent = gui
+table.insert(godlyFxObjects, billboard)
+local label = Instance.new("TextLabel")
+label.Size = UDim2.fromScale(1, 1)
+label.BackgroundTransparency = 1
+label.Font = Enum.Font.GothamBlack
+label.Text = "✦ GODLY ✦"
+label.TextSize = 14
+label.TextColor3 = Color3.fromRGB(255, 220, 125)
+label.TextStrokeColor3 = Color3.fromRGB(109, 57, 184)
+label.TextStrokeTransparency = 0.15
+label.Parent = billboard
+end
+addSection(pVisual, "Godly визуал")
+addToggle(pVisual, "Godly-визуал ножа (локально)", false, function(v)
+state.godlyVisual = v
+if v then
+updateGodlyVisual()
+setStatus("✦ Godly-эффект включён только на твоём экране", Color3.fromRGB(255, 210, 115))
+else
+clearGodlyVisual()
+setStatus("Godly-эффект выключен", nil)
+end
+end)
 addSection(pVisual, "ESP игроков")
 addToggle(pVisual, "ESP ролей", false, function(v)
 state.esp = v
@@ -2522,6 +2631,7 @@ espTimer += dt
 if espTimer >= 0.15 then
 espTimer = 0
 if state.esp or state.espGun then updateESP() end
+updateGodlyVisual()
 end
 end)
 end
@@ -2685,6 +2795,11 @@ local en = {
 ["Держи: лететь вверх"] = "Hold: fly up", ["Держи: лететь вниз"] = "Hold: fly down",
 ["Остановить эмоцию"] = "Stop the emote",
 ["Размер кнопок"] = "Button size", ["↺  Сбросить положение кнопок"] = "↺  Reset button positions",
+["Удаление экранных кнопок"] = "Remove on-screen buttons", ["Вернуть все экранные кнопки"] = "Restore all on-screen buttons",
+["Godly визуал"] = "Godly visuals", ["Godly-визуал ножа (локально)"] = "Godly knife visual (local only)",
+["✔ Все экранные кнопки восстановлены"] = "✔ All on-screen buttons restored",
+["✦ Godly-эффект включён только на твоём экране"] = "✦ Godly effect is visible only on your screen",
+["Godly-эффект выключен"] = "Godly effect disabled",
 ["✔ Кнопки возвращены на место"] = "✔ Buttons are back in place",
 ["Режим перемещения: тащи кнопки пальцем, затем нажми ✥ ещё раз"] = "Move mode: drag the buttons, then tap ✥ again",
 ["✔ Положение кнопок сохранено"] = "✔ Button positions saved",
@@ -2741,7 +2856,10 @@ local gap = math.clamp(tonumber(cfg.dockGap) or 8, 4, 18)
 local margin = phone and 8 or 10
 local topSafe = phone and 64 or 8
 local bottomSafe = phone and 92 or 8
-local list = REG.dockButtons
+local list = {}
+for _, item in ipairs(REG.dockButtons) do
+if item.btn and item.btn.Visible then table.insert(list, item) end
+end
 local usableHeight = math.max(vp.Y - topSafe - bottomSafe, size + gap)
 local perCol = math.max(1, math.floor(usableHeight / (size + gap)))
 if type(cfg.dockPos) ~= "table" then cfg.dockPos = {} end
@@ -2826,6 +2944,7 @@ b.BackgroundColor3 = COLOR_IDLE_BG
 b.BackgroundTransparency = math.clamp((tonumber(cfg.dockAlpha) or 25) / 100, 0, 0.8)
 b.AutoButtonColor = false
 b.Text = ""
+b.Visible = not (type(cfg.dockHidden) == "table" and cfg.dockHidden[label] == true)
 b.ZIndex = 31
 b.Parent = dock
 corner(b, 14)
@@ -3025,6 +3144,7 @@ end
 pcall(setNoclip, false)
 pcall(cleanFly)
 pcall(clearAllESP)
+pcall(clearGodlyVisual)
 pcall(restoreWalls, true)
 pcall(stopAnim)
 pcall(function() RunService:UnbindFromRenderStep("MM2Aim") end)
@@ -3045,11 +3165,19 @@ end
 local dockOn = true
 local function applyDock()
 local hideActions = TOUCH_DEVICE and win.Visible
-for _, eb in ipairs(extraButtons) do eb.Visible = dockOn and not collapsed and not hideActions end
-collapseBtn.Visible = dockOn and not hideActions
-if REG.editBtn then REG.editBtn.Visible = dockOn and not hideActions end
-dockMenuButton.Visible = true
+if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
+for _, item in ipairs(REG.dockButtons) do
+local button = item.btn
+if button == dockMenuButton then
+button.Visible = true
+elseif button == collapseBtn or button == REG.editBtn then
+button.Visible = dockOn and not hideActions and cfg.dockHidden[item.key] ~= true
+else
+button.Visible = dockOn and not collapsed and not hideActions and cfg.dockHidden[item.key] ~= true
+end
+end
 if openMenuButton then openMenuButton.Visible = not TOUCH_DEVICE and not win.Visible end
+if REG.layout then REG.layout() end
 end
 win:GetPropertyChangedSignal("Visible"):Connect(applyDock)
 applyDock()
@@ -3216,6 +3344,32 @@ cfg.dockPos = {}
 if REG.layout then REG.layout() end
 setStatus("✔ Положение панели сброшено", Color3.fromRGB(74, 200, 140))
 end)
+addSection(pMobile, "Удаление экранных кнопок")
+local managedDockControls = {}
+for _, item in ipairs(REG.dockButtons) do
+if item.btn and not item.btn:GetAttribute("always") then
+local controlLabel = "Показывать: " .. item.key
+local hidden = type(cfg.dockHidden) == "table" and cfg.dockHidden[item.key] == true
+managedDockControls[item.key] = addToggle(pMobile, controlLabel, not hidden, function(visible)
+if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
+cfg.dockHidden[item.key] = not visible
+applyDock()
+if COMPAT.saveActive then pcall(COMPAT.saveActive) end
+end)
+end
+end
+addButton(pMobile, "↺  Вернуть все экранные кнопки", function()
+if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
+for _, item in ipairs(REG.dockButtons) do
+if item.btn and not item.btn:GetAttribute("always") then
+cfg.dockHidden[item.key] = nil
+local control = managedDockControls[item.key]
+if control then control.set(true) end
+end
+end
+applyDock()
+setStatus("✔ Все экранные кнопки восстановлены", Color3.fromRGB(74, 200, 140))
+end, ACCENT)
 addSection(pMobile, "Размер и ориентация")
 addButton(pMobile, "⛶  Подогнать меню под экран", function()
 applyResponsiveMenu()

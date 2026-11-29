@@ -1,4 +1,30 @@
-если ты это видешь то скинь свой член мне в тг kemlopHUB 
+-- MM2 HUB COMBINED EDITION
+-- Combines the original mm2hub.lua with the loader's startup diagnostics.
+-- This is the full standalone hub: run this complete file directly in the executor.
+-- No second loader.lua file is needed when running the complete file.
+do
+local function startupReport(message)
+local line = "[MM2 Hub] " .. tostring(message)
+if type(warn) == "function" then
+warn(line)
+elseif type(print) == "function" then
+print(line)
+end
+end
+local ok, err = pcall(function()
+assert(game ~= nil, "Roblox game context is unavailable")
+assert(type(game.GetService) == "function", "game:GetService is unavailable")
+local players = game:GetService("Players")
+assert(players ~= nil, "Players service is unavailable")
+assert(players.LocalPlayer ~= nil, "LocalPlayer is unavailable; run from a client executor")
+assert(workspace ~= nil, "Workspace is unavailable")
+end)
+if not ok then
+startupReport("startup check failed: " .. tostring(err))
+return
+end
+startupReport("startup checks passed; starting standalone hub")
+end
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")

@@ -1,3 +1,4 @@
+если ты это видешь то скинь свой член мне в тг kemlopHUB 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -434,6 +435,7 @@ end)
 end
 loadSettings()
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
+local FEATURE = {}
 local FARM_ROTATION = CFrame.Angles(math.rad(90), 0, 0)
 local farmOffsetMode = "Y-4"
 local function getFarmOffset()
@@ -451,7 +453,25 @@ farm=false,
 speedGlitch=false, flyUp=false, flyDown=false, troll=false,
 antiFling=false, antiKick=false, antiAfk=false, autoVote=false, touchFling=false, loopFling=false,
 godlyVisual=false,
+coinESP=false, coinEspDistance=true, roleTracers=false, aimFovCircle=false,
+autoKnife=false, autoEquipGun=false, killAuraOnlyMurderer=false,
+freezePosition=false, antiSit=false, lowGravity=false, hideLocalEffects=false,
+loopRandomFling=false,
 }
+FEATURE.equipNamedTool = function(name)
+local tool = findTool(lp, name)
+local hum = getHum()
+if not tool or not hum then return false end
+if tool.Parent ~= lp.Character then
+local ok = pcall(function() hum:EquipTool(tool) end)
+return ok
+end
+return true
+end
+FEATURE.autoEquipTick = function()
+if state.autoKnife then FEATURE.equipNamedTool("Knife") end
+if state.autoEquipGun then FEATURE.equipNamedTool("Gun") end
+end
 local conns, flyObjs = {}, {}
 local flinging = false
 local shutdownHub
@@ -1074,6 +1094,7 @@ if not knife then return end
 for _, p in ipairs(Players:GetPlayers()) do
 local h, t = getHum(p), getHRP(p)
 if p ~= lp and h and t and h.Health > 0
+and (not state.killAuraOnlyMurderer or roleOf(p) == "Murderer")
 and (t.Position - myHRP.Position).Magnitude <= cfg.killRange then
 knife:Activate()
 local handle = knife:FindFirstChild("Handle")
@@ -1249,49 +1270,74 @@ end
 end
 keepConnection(Players.PlayerRemoving:Connect(clearESP))
 local function flingPlayer(target, duration)
-if not target then return end
-local myHRP = getHRP()
-if not myHRP or not getHRP(target) then return end
-local origin = myHRP.CFrame
-local wasNoclip = state.noclip
-setNoclip(false)
-myHRP.CustomPhysicalProperties = PhysicalProperties.new(100, 0.3, 0.5)
-for _, p in ipairs(lp.Character:GetDescendants()) do
-if p:IsA("BasePart") then p.CanCollide = true end
+if not target or target == lp or not target.Parent then return false end
+local character = lp.Character
+local myHRP = character and character:FindFirstChild("HumanoidRootPart")
+local myHum = character and character:FindFirstChildOfClass("Humanoid")
+local targetHRP = getHRP(target)
+local targetHum = getHum(target)
+if not (character and myHRP and myHum and targetHRP and targetHum and targetHum.Health > 0) then return false end
+local originCF = myHRP.CFrame
+local originVelocity = myHRP.AssemblyLinearVelocity
+local originAngular = myHRP.AssemblyAngularVelocity
+local oldPlatformStand = myHum.PlatformStand
+local oldPhysical = myHRP.CustomPhysicalProperties
+local oldNoclip = state.noclip
+local partStates = {}
+for _, part in ipairs(character:GetDescendants()) do
+if part:IsA("BasePart") then
+partStates[part] = part.CanCollide
+if part.Name ~= "HumanoidRootPart" then part.CanCollide = true end
 end
-local t0, conn = os.clock(), nil
-local finished = false
-conn = RunService.Heartbeat:Connect(function()
-local hrp, tHRP = getHRP(), getHRP(target)
-local tHum = getHum(target)
-if not hrp or not tHRP or (tHum and tHum.Health <= 0)
-or os.clock() - t0 > duration then
-finished = true
-return
 end
-local vel = tHRP.AssemblyLinearVelocity
-local jitter = Vector3.new(math.random(-10, 10) / 10, 0, math.random(-10, 10) / 10)
-hrp.CFrame = tHRP.CFrame + vel * 0.12 + jitter
-local P = cfg.flingPower * 1e4
-hrp.AssemblyAngularVelocity = Vector3.new(0, P, 0)
-hrp.AssemblyLinearVelocity = Vector3.new(
-math.random(-1, 1) * P, P, math.random(-1, 1) * P)
+myHRP.CustomPhysicalProperties = PhysicalProperties.new(100, 0.25, 0.8, 1, 1)
+myHum.PlatformStand = true
+pcall(function() myHum:ChangeState(Enum.HumanoidStateType.Physics) end)
+local started = os.clock()
+local cancelled = false
+local orbitSpeed = math.clamp(cfg.flingPower * 2.2, 12, 55)
+local spin = math.clamp(cfg.flingPower * 160, 600, 5000)
+local push = math.clamp(cfg.flingPower * 80, 500, 3500)
+activeFlingStop = function() cancelled = true end
+local ok, err = xpcall(function()
+while not cancelled and not hubClosed and os.clock() - started < math.max(0.1, duration or cfg.flingTime) do
+if not myHRP.Parent or not myHum.Parent or myHum.Health <= 0 then break end
+targetHRP = getHRP(target)
+targetHum = getHum(target)
+if not targetHRP or not targetHum or targetHum.Health <= 0 then break end
+local elapsed = os.clock() - started
+local angle = elapsed * orbitSpeed
+local radius = 1.65
+local offset = Vector3.new(math.cos(angle) * radius, 0.55 + math.sin(angle * 2) * 0.55, math.sin(angle) * radius)
+local targetPosition = targetHRP.Position
+local nextPosition = targetPosition + offset
+myHRP.CFrame = CFrame.lookAt(nextPosition, targetPosition)
+local tangent = Vector3.new(-math.sin(angle), 0.22, math.cos(angle)) * push
+myHRP.AssemblyLinearVelocity = targetHRP.AssemblyLinearVelocity + tangent + Vector3.new(0, push * 0.22, 0)
+myHRP.AssemblyAngularVelocity = Vector3.new(spin * 0.45, spin, spin * 0.35)
+RunService.Heartbeat:Wait()
+end
+end, debug.traceback)
+-- Always restore the local character, including when a target respawns or the hub closes.
+for part, canCollide in pairs(partStates) do
+if part and part.Parent then pcall(function() part.CanCollide = canCollide end) end
+end
+if myHRP and myHRP.Parent then
+pcall(function()
+myHRP.CustomPhysicalProperties = oldPhysical
+myHRP.AssemblyAngularVelocity = originAngular
+myHRP.AssemblyLinearVelocity = originVelocity
+myHRP.CFrame = originCF
 end)
-activeFlingStop = function()
-finished = true
-if conn then pcall(function() conn:Disconnect() end) end
 end
-while not finished do task.wait() end
-conn:Disconnect()
+if myHum and myHum.Parent then
+myHum.PlatformStand = oldPlatformStand
+if not oldPlatformStand then pcall(function() myHum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
+end
+if oldNoclip and not state.noclip and not hubClosed then pcall(setNoclip, true) end
 activeFlingStop = nil
-local hrp = getHRP()
-if hrp then
-hrp.AssemblyAngularVelocity = Vector3.zero
-hrp.AssemblyLinearVelocity = Vector3.zero
-hrp.CFrame = origin
-hrp.CustomPhysicalProperties = nil
-end
-if wasNoclip then setNoclip(true) end
+if not ok then warn("[MM2Hub] fling error: " .. tostring(err)) end
+return ok and not cancelled
 end
 local function safeFling(getTarget, label, setStatusFn)
 if hubClosed or flinging then return end
@@ -1308,6 +1354,35 @@ if not hubClosed then setStatusFn("✔ Готово") end
 end
 flinging = false
 end)
+end
+FEATURE.closestPlayer = function()
+local root = getHRP()
+if not root then return nil end
+local best, bestDistance
+for _, player in ipairs(Players:GetPlayers()) do
+if player ~= lp then
+local targetRoot, hum = getHRP(player), getHum(player)
+if targetRoot and hum and hum.Health > 0 then
+local distance = (targetRoot.Position - root.Position).Magnitude
+if not bestDistance or distance < bestDistance then best, bestDistance = player, distance end
+end
+end
+end
+return best
+end
+FEATURE.healthTarget = function(lowest)
+local best, bestHealth
+for _, player in ipairs(Players:GetPlayers()) do
+if player ~= lp then
+local hum, root = getHum(player), getHRP(player)
+if hum and root and hum.Health > 0 then
+if bestHealth == nil or (lowest and hum.Health < bestHealth) or (not lowest and hum.Health > bestHealth) then
+best, bestHealth = player, hum.Health
+end
+end
+end
+end
+return best
 end
 local function myGun()
 local c, bp = lp.Character, lp:FindFirstChild("Backpack")
@@ -1445,6 +1520,78 @@ table.insert(result, item)
 end
 end
 return result
+end
+do
+local coinESPObjects = {}
+FEATURE.clearCoinESP = function()
+for coin, objects in pairs(coinESPObjects) do
+if objects.highlight then pcall(function() objects.highlight:Destroy() end) end
+if objects.billboard then pcall(function() objects.billboard:Destroy() end) end
+coinESPObjects[coin] = nil
+end
+end
+FEATURE.updateCoinESP = function()
+if not state.coinESP then
+if next(coinESPObjects) then FEATURE.clearCoinESP() end
+return
+end
+local root = getHRP()
+local origin = root and root.Position or (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position) or Vector3.zero
+local seen = {}
+for _, container in ipairs(findCoinContainers()) do
+for _, coin in ipairs(container:GetDescendants()) do
+if coin:IsA("BasePart") and coin.Name == "Coin_Server" and coin.Parent then
+seen[coin] = true
+local objects = coinESPObjects[coin]
+if not objects or not objects.highlight or not objects.highlight.Parent then
+if objects then
+if objects.highlight then objects.highlight:Destroy() end
+if objects.billboard then objects.billboard:Destroy() end
+end
+local highlight = Instance.new("Highlight")
+highlight.Name = "MM2HubCoinHighlight"
+highlight.Adornee = coin
+highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+highlight.FillColor = Color3.fromRGB(255, 205, 70)
+highlight.OutlineColor = Color3.fromRGB(255, 245, 180)
+highlight.FillTransparency = 0.48
+highlight.OutlineTransparency = 0
+highlight.Parent = espFolder
+local billboard = Instance.new("BillboardGui")
+billboard.Name = "MM2HubCoinLabel"
+billboard.Adornee = coin
+billboard.Size = UDim2.fromOffset(118, 24)
+billboard.StudsOffset = Vector3.new(0, 1.2, 0)
+billboard.AlwaysOnTop = true
+billboard.MaxDistance = 400
+billboard.Parent = espFolder
+local label = Instance.new("TextLabel")
+label.Size = UDim2.fromScale(1, 1)
+label.BackgroundColor3 = Color3.fromRGB(28, 24, 12)
+label.BackgroundTransparency = 0.18
+label.Font = Enum.Font.GothamBold
+label.TextSize = 11
+label.TextColor3 = Color3.fromRGB(255, 225, 125)
+label.TextStrokeTransparency = 0.65
+label.Text = "COIN_SERVER"
+label.Parent = billboard
+corner(label, 6)
+objects = {highlight = highlight, billboard = billboard, label = label}
+coinESPObjects[coin] = objects
+end
+local distance = math.floor((coin.Position - origin).Magnitude)
+objects.label.Text = state.coinEspDistance and ("COIN_SERVER · " .. distance .. "m") or "COIN_SERVER"
+end
+end
+end
+for coin, objects in pairs(coinESPObjects) do
+if not seen[coin] or not coin.Parent then
+if objects.highlight then pcall(function() objects.highlight:Destroy() end) end
+if objects.billboard then pcall(function() objects.billboard:Destroy() end) end
+coinESPObjects[coin] = nil
+end
+end
+end
 end
 local function nearestCoin(fromPos, ignoredUntil)
 local best, bestDist, total, bestContainer, available = nil, nil, 0, nil, 0
@@ -1903,10 +2050,11 @@ else
 setStatus("✖ Не нашёл remote выстрела — включи шпион (Misc)", Color3.fromRGB(228, 96, 106))
 end
 end
-local pCombat = createTab("Combat",   "⚔")
-local pFarm   = createTab("Farm",     "💰")
-local pAnim   = createTab("Anim",     "🎭")
-local pTroll  = createTab("Троллинг", "🤡")
+local PAGE = {}
+PAGE.combat = createTab("Combat",   "⚔")
+PAGE.farm   = createTab("Farm",     "💰")
+PAGE.anim   = createTab("Anim",     "🎭")
+PAGE.troll  = createTab("Троллинг", "🤡")
 local function resetTroll()
 local hum = getHum()
 if not hum then return end
@@ -2081,10 +2229,138 @@ task.wait(1.5)
 end
 end)
 end
-local pVisual = createTab("Visuals",  "👁")
-local pMove   = createTab("Movement", "🏃")
-local pFling  = createTab("Fling",    "🌀")
-local pMisc   = createTab("Misc",     "⚙")
+do
+local roleTracerObjects = {}
+FEATURE.clearRoleTracers = function()
+for player, objects in pairs(roleTracerObjects) do
+for _, object in ipairs(objects) do
+if object and object.Parent then pcall(function() object:Destroy() end) end
+end
+roleTracerObjects[player] = nil
+end
+end
+FEATURE.updateRoleTracers = function()
+if not state.roleTracers then
+if next(roleTracerObjects) then FEATURE.clearRoleTracers() end
+return
+end
+local myRoot = getHRP()
+if not myRoot then FEATURE.clearRoleTracers(); return end
+local seen = {}
+for _, player in ipairs(Players:GetPlayers()) do
+if player ~= lp then
+local targetRoot, hum = getHRP(player), getHum(player)
+if targetRoot and hum and hum.Health > 0 then
+seen[player] = true
+local objects = roleTracerObjects[player]
+if not objects or objects.root ~= targetRoot or objects.localRoot ~= myRoot then
+if objects then
+for _, object in ipairs(objects.items) do if object and object.Parent then object:Destroy() end end
+end
+local a0 = Instance.new("Attachment")
+a0.Name = "MM2HubTracer0"
+a0.Parent = myRoot
+local a1 = Instance.new("Attachment")
+a1.Name = "MM2HubTracer1"
+a1.Parent = targetRoot
+local beam = Instance.new("Beam")
+beam.Name = "MM2HubRoleTracer"
+beam.Attachment0 = a0
+beam.Attachment1 = a1
+beam.FaceCamera = true
+beam.Width0 = 0.055
+beam.Width1 = 0.025
+beam.LightEmission = 0.8
+beam.Transparency = NumberSequence.new(0.12)
+beam.Parent = espFolder
+objects = {root = targetRoot, localRoot = myRoot, items = {a0, a1, beam}, beam = beam}
+roleTracerObjects[player] = objects
+end
+local col = ROLE_COLORS[roleOf(player)] or Color3.new(1, 1, 1)
+objects.beam.Color = ColorSequence.new(col)
+end
+end
+end
+for player, objects in pairs(roleTracerObjects) do
+if not seen[player] then
+for _, object in ipairs(objects.items) do if object and object.Parent then object:Destroy() end end
+roleTracerObjects[player] = nil
+end
+end
+end
+local aimCircle = Instance.new("Frame")
+aimCircle.Name = "MM2HubAimFOV"
+aimCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+aimCircle.BackgroundTransparency = 1
+aimCircle.Visible = false
+aimCircle.ZIndex = 20
+aimCircle.Parent = gui
+local aimCircleCorner = Instance.new("UICorner")
+aimCircleCorner.CornerRadius = UDim.new(1, 0)
+aimCircleCorner.Parent = aimCircle
+local aimCircleStroke = Instance.new("UIStroke")
+aimCircleStroke.Color = ACCENT
+aimCircleStroke.Thickness = 1.5
+aimCircleStroke.Transparency = 0.08
+aimCircleStroke.Parent = aimCircle
+FEATURE.updateAimCircle = function()
+local camera = workspace.CurrentCamera
+if not camera then aimCircle.Visible = false; return end
+aimCircle.Visible = state.aimFovCircle
+if not state.aimFovCircle then return end
+local vp = camera.ViewportSize
+local diameter = math.clamp(cfg.fov * 2, 24, math.max(24, math.min(vp.X, vp.Y) * 1.5))
+aimCircle.Size = UDim2.fromOffset(diameter, diameter)
+aimCircle.Position = UDim2.fromOffset(vp.X * 0.5, vp.Y * 0.5)
+end
+FEATURE.setFreezePosition = function(value)
+state.freezePosition = value
+local root = getHRP()
+if root then
+if value then
+if root:GetAttribute("MM2HubWasAnchored") == nil then root:SetAttribute("MM2HubWasAnchored", root.Anchored) end
+root.Anchored = true
+else
+local previous = root:GetAttribute("MM2HubWasAnchored")
+root.Anchored = previous == true
+root:SetAttribute("MM2HubWasAnchored", nil)
+end
+end
+end
+local savedGravity
+FEATURE.setLowGravity = function(value)
+state.lowGravity = value
+local world = workspace
+if value then
+if savedGravity == nil then savedGravity = world.Gravity end
+world.Gravity = 80
+else
+if savedGravity ~= nil then world.Gravity = savedGravity; savedGravity = nil end
+end
+end
+local effectStates = {}
+FEATURE.setLocalEffectsHidden = function(value)
+state.hideLocalEffects = value
+if not value then
+for effect, wasEnabled in pairs(effectStates) do
+if effect and effect.Parent then pcall(function() effect.Enabled = wasEnabled end) end
+end
+table.clear(effectStates)
+return
+end
+for _, object in ipairs(workspace:GetDescendants()) do
+if object:IsA("ParticleEmitter") or object:IsA("Trail") or object:IsA("Beam")
+or object:IsA("Fire") or object:IsA("Smoke") or object:IsA("Sparkles") then
+if effectStates[object] == nil then effectStates[object] = object.Enabled end
+object.Enabled = false
+end
+end
+end
+end
+PAGE.visual = createTab("Visuals",  "👁")
+PAGE.move   = createTab("Movement", "🏃")
+PAGE.fling  = createTab("Fling",    "🌀")
+PAGE.misc   = createTab("Misc",     "⚙")
 local statusLbl = Instance.new("TextLabel")
 statusLbl.Size = UDim2.new(1, -150, 0, 14)
 statusLbl.Position = UDim2.new(0, 136, 1, -18)
@@ -2100,28 +2376,28 @@ if hubClosed then return end
 statusLbl.Text = tr(t)
 statusLbl.TextColor3 = c or DIM
 end
-addSection(pCombat, "Убийца")
-addToggle(pCombat, "Kill Aura (нужен нож)", false, function(v) state.killAura = v end)
-addSlider(pCombat, "Радиус Kill Aura", 5, 500, cfg.killRange, function(v) cfg.killRange = v end)
-addSection(pCombat, "Шериф")
-addToggle(pCombat, "Авто подбор пистолета", false, function(v) state.autoGun = v end)
-addSection(pCombat, "Аим и стрельба")
-addToggle(pCombat, "Аимбот (камера → цель)", false, function(v) state.aim = v end)
-addToggle(pCombat, "Аим только по ПКМ",      false, function(v) state.aimHold = v end)
-addToggle(pCombat, "Цель: только убийца",    true,  function(v) state.aimKillerOnly = v end)
-addToggle(pCombat, "Авто-выстрел",           false, function(v) state.autoShoot = v end)
-addToggle(pCombat, "Выстрел сквозь стены",   false, function(v)
+addSection(PAGE.combat, "Убийца")
+addToggle(PAGE.combat, "Kill Aura (нужен нож)", false, function(v) state.killAura = v end)
+addSlider(PAGE.combat, "Радиус Kill Aura", 5, 500, cfg.killRange, function(v) cfg.killRange = v end)
+addSection(PAGE.combat, "Шериф")
+addToggle(PAGE.combat, "Авто подбор пистолета", false, function(v) state.autoGun = v end)
+addSection(PAGE.combat, "Аим и стрельба")
+addToggle(PAGE.combat, "Аимбот (камера → цель)", false, function(v) state.aim = v end)
+addToggle(PAGE.combat, "Аим только по ПКМ",      false, function(v) state.aimHold = v end)
+addToggle(PAGE.combat, "Цель: только убийца",    true,  function(v) state.aimKillerOnly = v end)
+addToggle(PAGE.combat, "Авто-выстрел",           false, function(v) state.autoShoot = v end)
+addToggle(PAGE.combat, "Выстрел сквозь стены",   false, function(v)
 state.wallbang = v
 if not v then restoreWalls(true) end
 end)
-addSlider(pCombat, "FOV захвата (px)",    50, 600, cfg.fov,     function(v) cfg.fov = v end)
-addSlider(pCombat, "Плавность аима",       1, 100, cfg.smooth,  function(v) cfg.smooth = v end)
-addSlider(pCombat, "Упреждение (×0.01 c)", 0,  30, cfg.predict, function(v) cfg.predict = v end)
-addSlider(pCombat, "Пауза выстрела (×0.1 c)", 3, 20, math.floor(cfg.shootDelay * 10),
+addSlider(PAGE.combat, "FOV захвата (px)",    50, 600, cfg.fov,     function(v) cfg.fov = v end)
+addSlider(PAGE.combat, "Плавность аима",       1, 100, cfg.smooth,  function(v) cfg.smooth = v end)
+addSlider(PAGE.combat, "Упреждение (×0.01 c)", 0,  30, cfg.predict, function(v) cfg.predict = v end)
+addSlider(PAGE.combat, "Пауза выстрела (×0.1 c)", 3, 20, math.floor(cfg.shootDelay * 10),
 function(v) cfg.shootDelay = v / 10 end)
-addSection(pFarm, tr("Сначала монеты → затем пистолет и бой · Убийца → Kill Aura"))
-addSection(pFarm, "Монеты")
-local setFarmUI = addToggle(pFarm, "Авто-фарм монет", false, function(v)
+addSection(PAGE.farm, tr("Сначала монеты → затем пистолет и бой · Убийца → Kill Aura"))
+addSection(PAGE.farm, "Монеты")
+local setFarmUI = addToggle(PAGE.farm, "Авто-фарм монет", false, function(v)
 state.farm = v
 if v then
 startFarm()
@@ -2129,11 +2405,11 @@ else
 farmRunId += 1
 end
 end)
-addSection(pFarm, "Авто-смерть")
-addToggle(pFarm, "Умирать, когда монеты больше не собрать", cfg.autoDie, function(v) cfg.autoDie = v end)
-addSection(pFarm, "Положение персонажа")
-addSection(pFarm, "Фиксированная поза: X = 90° · Y = 0° · Z = 0°")
-addSection(pFarm, "Смещение при сборе монеты")
+addSection(PAGE.farm, "Авто-смерть")
+addToggle(PAGE.farm, "Умирать, когда монеты больше не собрать", cfg.autoDie, function(v) cfg.autoDie = v end)
+addSection(PAGE.farm, "Положение персонажа")
+addSection(PAGE.farm, "Фиксированная поза: X = 90° · Y = 0° · Z = 0°")
+addSection(PAGE.farm, "Смещение при сборе монеты")
 local farmOffsetYButton, farmOffsetZButton
 local function refreshFarmOffsetButtons()
 if farmOffsetYButton then farmOffsetYButton.BackgroundColor3 = farmOffsetMode == "Y-4" and ACCENT or ITEM end
@@ -2144,32 +2420,32 @@ farmOffsetMode = mode
 refreshFarmOffsetButtons()
 setStatus(mode == "Z+4" and "Фарм: выбрано смещение Z = +4" or "Фарм: выбрано смещение Y = -4", Color3.fromRGB(74, 200, 140))
 end
-farmOffsetYButton = addButton(pFarm, "⬇  Опускаться: Y = -4", function() chooseFarmOffset("Y-4") end, ITEM)
-farmOffsetZButton = addButton(pFarm, "↗  Смещение: Z = +4", function() chooseFarmOffset("Z+4") end, ITEM)
+farmOffsetYButton = addButton(PAGE.farm, "⬇  Опускаться: Y = -4", function() chooseFarmOffset("Y-4") end, ITEM)
+farmOffsetZButton = addButton(PAGE.farm, "↗  Смещение: Z = +4", function() chooseFarmOffset("Z+4") end, ITEM)
 refreshFarmOffsetButtons()
-addSection(pFarm, "После монет: автоматически беру GunDrop и лечу к убийце")
-addSection(pFarm, "За убийцу: постоянная Kill Aura")
-addSection(pFarm, "Скорость")
-addSlider(pFarm, "Скорость перелёта", 15, 300, cfg.farmSpeed, function(v) cfg.farmSpeed = v end)
-addSection(pTroll, "Медленный бег")
-local setTrollUI = addToggle(pTroll, "«Медленный» бег на скорости 1000", false, function(v)
+addSection(PAGE.farm, "После монет: автоматически беру GunDrop и лечу к убийце")
+addSection(PAGE.farm, "За убийцу: постоянная Kill Aura")
+addSection(PAGE.farm, "Скорость")
+addSlider(PAGE.farm, "Скорость перелёта", 15, 300, cfg.farmSpeed, function(v) cfg.farmSpeed = v end)
+addSection(PAGE.troll, "Медленный бег")
+local setTrollUI = addToggle(PAGE.troll, "«Медленный» бег на скорости 1000", false, function(v)
 state.troll = v
 if not v then resetTroll() end
 end)
-addSlider(pTroll, "Реальная скорость (WalkSpeed)", 16, 1000, cfg.trollSpeed, function(v) cfg.trollSpeed = v end)
-addSlider(pTroll, "Скорость анимации ног (%)", 1, 1000000, cfg.trollAnim, function(v) cfg.trollAnim = v end)
-addSection(pAnim, "Эмоции Roblox (R15 / R6 подбираются сами)")
+addSlider(PAGE.troll, "Реальная скорость (WalkSpeed)", 16, 1000, cfg.trollSpeed, function(v) cfg.trollSpeed = v end)
+addSlider(PAGE.troll, "Скорость анимации ног (%)", 1, 1000000, cfg.trollAnim, function(v) cfg.trollAnim = v end)
+addSection(PAGE.anim, "Эмоции Roblox (R15 / R6 подбираются сами)")
 for _, e in ipairs(EMOTES) do
-addButton(pAnim, "🎭  " .. tr(e[1]), function()
+addButton(PAGE.anim, "🎭  " .. tr(e[1]), function()
 playAnim(isR15() and e[2] or e[3])
 end)
 end
-addSlider(pAnim, "Скорость (×0.1)", 1, 30, cfg.animSpeed, function(v)
+addSlider(PAGE.anim, "Скорость (×0.1)", 1, 30, cfg.animSpeed, function(v)
 cfg.animSpeed = v
 if animTrack then animTrack:AdjustSpeed(v / 10) end
 end)
-addButton(pAnim, "⏹  Остановить анимацию", function() stopAnim() end, Color3.fromRGB(150, 60, 80))
-addSection(pAnim, "Свой ID из каталога")
+addButton(PAGE.anim, "⏹  Остановить анимацию", function() stopAnim() end, Color3.fromRGB(150, 60, 80))
+addSection(PAGE.anim, "Свой ID из каталога")
 do
 local animBox = Instance.new("TextBox")
 animBox.Size = UDim2.new(1, 0, 0, 34)
@@ -2181,9 +2457,9 @@ animBox.Text = ""
 animBox.ClearTextOnFocus = false
 animBox.Font = Enum.Font.Gotham
 animBox.TextSize = 13
-animBox.Parent = pAnim
+animBox.Parent = PAGE.anim
 corner(animBox, 8)
-addButton(pAnim, "▶  Играть свой ID", function()
+addButton(PAGE.anim, "▶  Играть свой ID", function()
 local id = animBox.Text:match("%d+")
 if id then
 playAnim(id)
@@ -2282,8 +2558,8 @@ label.TextStrokeColor3 = Color3.fromRGB(109, 57, 184)
 label.TextStrokeTransparency = 0.15
 label.Parent = billboard
 end
-addSection(pVisual, "Godly визуал")
-addToggle(pVisual, "Godly-визуал ножа (локально)", false, function(v)
+addSection(PAGE.visual, "Godly визуал")
+addToggle(PAGE.visual, "Godly-визуал ножа (локально)", false, function(v)
 state.godlyVisual = v
 if v then
 updateGodlyVisual()
@@ -2293,63 +2569,219 @@ clearGodlyVisual()
 setStatus("Godly-эффект выключен", nil)
 end
 end)
-addSection(pVisual, "ESP игроков")
-addToggle(pVisual, "ESP ролей", false, function(v)
+addSection(PAGE.visual, "ESP игроков")
+addToggle(PAGE.visual, "ESP ролей", false, function(v)
 state.esp = v
 if not v then clearAllESP() end
 end)
-addToggle(pVisual, "Подсветка (Highlight)", true, function(v) state.espHighlight = v end)
-addToggle(pVisual, "Ник · роль · HP · дистанция", true, function(v) state.espNames = v end)
-addSection(pVisual, "Предметы")
-addToggle(pVisual, "ESP пистолета", false, function(v)
+addToggle(PAGE.visual, "Подсветка (Highlight)", true, function(v) state.espHighlight = v end)
+addToggle(PAGE.visual, "Ник · роль · HP · дистанция", true, function(v) state.espNames = v end)
+addSection(PAGE.visual, "Предметы")
+addToggle(PAGE.visual, "ESP пистолета", false, function(v)
 state.espGun = v
 if not v then
 local g = espFolder:FindFirstChild("GunESP")
 if g then g:Destroy() end
 end
 end)
-addSection(pMove, "Перемещение")
-local setNoclipUI = addToggle(pMove, "Ноклип", false, setNoclip)
-local setFlyUI = addToggle(pMove, "Флай (WASD · джойстик · ▲▼)", false, setFly)
-addSlider(pMove, "Скорость флая", 20, 200, cfg.flySpeed, function(v) cfg.flySpeed = v end)
-addToggle(pMove, "Бесконечный прыжок", false, function(v) state.infJump = v end)
-local setSGUI = addToggle(pMove, "Спид-глич (авто-прыжки)", false, function(v) state.speedGlitch = v end)
-addSlider(pMove, "Скорость спид-глича", 20, 200, cfg.sgSpeed, function(v) cfg.sgSpeed = v end)
-addSection(pMove, "Параметры персонажа")
-addToggle(pMove, "Своя скорость бега", false, function(v)
+-- Additional controls: 30 functional actions split across five tabs.
+addSection(PAGE.visual, "Coin_Server ESP")
+addToggle(PAGE.visual, "ESP монет Coin_Server", false, function(v)
+state.coinESP = v
+if not v then FEATURE.clearCoinESP() else FEATURE.updateCoinESP() end
+end)
+addToggle(PAGE.visual, "Показывать дистанцию до монет", true, function(v)
+state.coinEspDistance = v
+if state.coinESP then FEATURE.updateCoinESP() end
+end)
+addToggle(PAGE.visual, "Трейсеры ролей", false, function(v)
+state.roleTracers = v
+if not v then FEATURE.clearRoleTracers() else FEATURE.updateRoleTracers() end
+end)
+addToggle(PAGE.visual, "Круг FOV аимбота", false, function(v)
+state.aimFovCircle = v
+FEATURE.updateAimCircle()
+end)
+addButton(PAGE.visual, "🔎  Сканировать Coin_Server", function()
+local count, containers = 0, findCoinContainers()
+for _, container in ipairs(containers) do
+for _, coin in ipairs(container:GetDescendants()) do
+if coin:IsA("BasePart") and coin.Name == "Coin_Server" then count += 1 end
+end
+end
+setStatus("Coin_Server: " .. count .. " · контейнеров: " .. #containers, Color3.fromRGB(255, 210, 105))
+if state.coinESP then FEATURE.updateCoinESP() end
+end, ACCENT)
+addButton(PAGE.visual, "✖  Очистить ESP монет", function()
+FEATURE.clearCoinESP()
+state.coinESP = false
+local control = REG.toggles["ESP монет Coin_Server"]
+if control then control.set(false, true) end
+setStatus("ESP монет очищен", nil)
+end)
+addSection(PAGE.combat, "Дополнительное управление")
+addToggle(PAGE.combat, "Авто-экипировка ножа", false, function(v) state.autoKnife = v end)
+addToggle(PAGE.combat, "Авто-экипировка пистолета", false, function(v) state.autoEquipGun = v end)
+addToggle(PAGE.combat, "Kill Aura: только по убийце", false, function(v) state.killAuraOnlyMurderer = v end)
+addButton(PAGE.combat, "🔍  Найти роли игроков", function()
+local murderers, sheriffs = {}, {}
+for _, player in ipairs(Players:GetPlayers()) do
+if player ~= lp then
+local role = roleOf(player)
+if role == "Murderer" then table.insert(murderers, player.Name) end
+if role == "Sheriff" then table.insert(sheriffs, player.Name) end
+end
+end
+setStatus("M: " .. (#murderers > 0 and table.concat(murderers, ", ") or "—") .. " | S: " .. (#sheriffs > 0 and table.concat(sheriffs, ", ") or "—"), Color3.fromRGB(120, 200, 255))
+end)
+addButton(PAGE.combat, "🔪  Экипировать нож", function()
+if FEATURE.equipNamedTool("Knife") then setStatus("Нож экипирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нож не найден", Color3.fromRGB(232, 176, 78)) end
+end, ACCENT)
+addButton(PAGE.combat, "🔫  Экипировать пистолет", function()
+if FEATURE.equipNamedTool("Gun") then setStatus("Пистолет экипирован", Color3.fromRGB(74, 200, 140)) else setStatus("Пистолет не найден", Color3.fromRGB(232, 176, 78)) end
+end)
+addSection(PAGE.move, "Дополнительные функции")
+addToggle(PAGE.move, "Заморозить позицию", false, FEATURE.setFreezePosition)
+addToggle(PAGE.move, "Анти-сидение", false, function(v) state.antiSit = v end)
+addToggle(PAGE.move, "Низкая гравитация", false, FEATURE.setLowGravity)
+addToggle(PAGE.move, "Скрывать частицы и эффекты", false, FEATURE.setLocalEffectsHidden)
+addButton(PAGE.move, "↺  Сбросить скорость и прыжок", function()
+local hum = getHum()
+if hum then hum.WalkSpeed = 16; hum.UseJumpPower = true; hum.JumpPower = 50 end
+cfg.walkSpeed, cfg.jumpPower = 16, 50
+state.speed, state.jump = false, false
+local speedControl = REG.toggles["Своя скорость бега"]
+local jumpControl = REG.toggles["Своя высота прыжка"]
+if speedControl then speedControl.set(false, true) end
+if jumpControl then jumpControl.set(false, true) end
+setStatus("Скорость и прыжок сброшены", Color3.fromRGB(74, 200, 140))
+end)
+addButton(PAGE.move, "⏹  Остановить перемещение", function()
+if state.fly then setFly(false); local c = REG.toggles["Флай (WASD · джойстик · ▲▼)"]; if c then c.set(false, true) end end
+if state.noclip then setNoclip(false); local c = REG.toggles["Ноклип"]; if c then c.set(false, true) end end
+if state.freezePosition then
+FEATURE.setFreezePosition(false)
+local freezeControl = REG.toggles["Заморозить позицию"]
+if freezeControl then freezeControl.set(false, true) end
+end
+if state.speedGlitch then state.speedGlitch = false; local c = REG.toggles["Спид-глич (авто-прыжки)"]; if c then c.set(false, true) end end
+if state.troll then state.troll = false; resetTroll(); if setTrollUI then setTrollUI(false, true) end end
+local root = getHRP()
+if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
+setStatus("Перемещение остановлено", Color3.fromRGB(74, 200, 140))
+end, Color3.fromRGB(150, 60, 80))
+addSection(PAGE.fling, "Дополнительный флинг")
+addButton(PAGE.fling, "🎯  Флинг ближайшего игрока", function()
+safeFling(FEATURE.closestPlayer, "Ближайший игрок", setStatus)
+end, ACCENT)
+addButton(PAGE.fling, "🎲  Флинг случайного игрока", function()
+safeFling(function()
+local choices = {}
+for _, player in ipairs(Players:GetPlayers()) do
+if player ~= lp and getHRP(player) and getHum(player) and getHum(player).Health > 0 then table.insert(choices, player) end
+end
+return #choices > 0 and choices[math.random(1, #choices)] or nil
+end, "Случайный игрок", setStatus)
+end)
+addButton(PAGE.fling, "❤️  Флинг игрока с малым HP", function()
+safeFling(function() return FEATURE.healthTarget(true) end, "Игрок с малым HP", setStatus)
+end)
+addButton(PAGE.fling, "💪  Флинг игрока с большим HP", function()
+safeFling(function() return FEATURE.healthTarget(false) end, "Игрок с большим HP", setStatus)
+end)
+addToggle(PAGE.fling, "Луп-флинг случайных игроков", false, function(v)
+state.loopRandomFling = v
+if not v then return end
+task.spawn(function()
+while state.loopRandomFling and not hubClosed do
+if not flinging then
+local choices = {}
+for _, player in ipairs(Players:GetPlayers()) do
+local hum = getHum(player)
+if player ~= lp and getHRP(player) and hum and hum.Health > 0 then table.insert(choices, player) end
+end
+if #choices > 0 then safeFling(function() return choices[math.random(1, #choices)] end, "Случайный игрок", setStatus) end
+end
+task.wait(math.max(cfg.flingTime + 0.25, 0.5))
+end
+end)
+end)
+addButton(PAGE.fling, "■  Остановить текущий флинг", function()
+if activeFlingStop then activeFlingStop() end
+state.loopFling = false
+state.loopRandomFling = false
+local selectedLoop = REG.toggles["Луп-флинг выбранного"]
+local randomLoop = REG.toggles["Луп-флинг случайных игроков"]
+if selectedLoop then selectedLoop.set(false, true) end
+if randomLoop then randomLoop.set(false, true) end
+setStatus("Остановка флинга запрошена", Color3.fromRGB(232, 176, 78))
+end, Color3.fromRGB(150, 60, 80))
+addSection(PAGE.misc, "Дополнительные инструменты")
+addButton(PAGE.misc, "↻  Перезайти в текущую игру", function()
+local ok, err = pcall(function()
+game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
+end)
+if not ok then setStatus("Не удалось перезайти: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
+end)
+addButton(PAGE.misc, "📋  Скопировать UserId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(lp.UserId)); setStatus("UserId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+end)
+addButton(PAGE.misc, "📋  Скопировать JobId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.JobId)); setStatus("JobId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+end)
+addButton(PAGE.misc, "📋  Скопировать PlaceId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.PlaceId)); setStatus("PlaceId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+end)
+addButton(PAGE.misc, "🎥  Сбросить камеру", function()
+local camera = workspace.CurrentCamera
+local hum = getHum()
+if camera and hum then camera.CameraType = Enum.CameraType.Custom; camera.CameraSubject = hum; setStatus("Камера сброшена", Color3.fromRGB(74, 200, 140)) end
+end)
+addButton(PAGE.misc, "💾  Сохранить настройки сейчас", function()
+if COMPAT.saveActive and COMPAT.saveActive() then setStatus("Настройки сохранены", Color3.fromRGB(74, 200, 140)) else setStatus("Сохранено только в памяти или нет writefile", Color3.fromRGB(232, 176, 78)) end
+end, ACCENT)
+addSection(PAGE.move, "Перемещение")
+local setNoclipUI = addToggle(PAGE.move, "Ноклип", false, setNoclip)
+local setFlyUI = addToggle(PAGE.move, "Флай (WASD · джойстик · ▲▼)", false, setFly)
+addSlider(PAGE.move, "Скорость флая", 20, 200, cfg.flySpeed, function(v) cfg.flySpeed = v end)
+addToggle(PAGE.move, "Бесконечный прыжок", false, function(v) state.infJump = v end)
+local setSGUI = addToggle(PAGE.move, "Спид-глич (авто-прыжки)", false, function(v) state.speedGlitch = v end)
+addSlider(PAGE.move, "Скорость спид-глича", 20, 200, cfg.sgSpeed, function(v) cfg.sgSpeed = v end)
+addSection(PAGE.move, "Параметры персонажа")
+addToggle(PAGE.move, "Своя скорость бега", false, function(v)
 state.speed = v
 if not v then local h = getHum(); if h then h.WalkSpeed = 16 end end
 end)
-addSlider(pMove, "WalkSpeed", 16, 120, cfg.walkSpeed, function(v) cfg.walkSpeed = v end)
-addToggle(pMove, "Своя высота прыжка", false, function(v)
+addSlider(PAGE.move, "WalkSpeed", 16, 120, cfg.walkSpeed, function(v) cfg.walkSpeed = v end)
+addToggle(PAGE.move, "Своя высота прыжка", false, function(v)
 state.jump = v
 if not v then local h = getHum(); if h then h.JumpPower = 50 end end
 end)
-addSlider(pMove, "JumpPower", 50, 200, cfg.jumpPower, function(v) cfg.jumpPower = v end)
-addSection(pFling, "Тач-флинг")
-local setTouchFlingUI = addToggle(pFling, "Тач-флинг (касайся игроков)", false, function(v)
+addSlider(PAGE.move, "JumpPower", 50, 200, cfg.jumpPower, function(v) cfg.jumpPower = v end)
+addSection(PAGE.fling, "Тач-флинг")
+local setTouchFlingUI = addToggle(PAGE.fling, "Тач-флинг (касайся игроков)", false, function(v)
 setTouchFling(v)
 setStatus(v and "✔ Тач-флинг включён — касайся игроков" or "Тач-флинг выключен",
 v and Color3.fromRGB(74, 200, 140) or nil)
 end)
-addSection(pFling, "Быстрый флинг")
-addSlider(pFling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
+addSection(PAGE.fling, "Быстрый флинг")
+addSlider(PAGE.fling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
 function(v) cfg.flingTime = v / 10 end)
-addSlider(pFling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
-addButton(pFling, "🌀  Флинг шерифа", function()
+addSlider(PAGE.fling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
+addButton(PAGE.fling, "🌀  Флинг шерифа", function()
 safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
 end)
-addButton(pFling, "🌀  Флинг убийцы", function()
+addButton(PAGE.fling, "🌀  Флинг убийцы", function()
 safeFling(function() return findByRole("Murderer") end, "Убийца", setStatus)
 end)
-addButton(pFling, "💥  Флинг всех", function()
+addButton(PAGE.fling, "💥  Флинг всех", function()
 if flinging then return end
 flinging = true
 task.spawn(function()
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and getHRP(p) then
 setStatus("Флинг → " .. p.Name)
-flingPlayer(p, cfg.flingTime)
+pcall(flingPlayer, p, cfg.flingTime)
 task.wait(0.15)
 end
 end
@@ -2357,7 +2789,7 @@ setStatus("✔ Флинг всех завершён")
 flinging = false
 end)
 end, Color3.fromRGB(150, 60, 80))
-addSection(pFling, "Выбрать игрока")
+addSection(PAGE.fling, "Выбрать игрока")
 local fl = {selected = nil, filter = "", cards = {}}
 do
 local search = Instance.new("TextBox")
@@ -2370,14 +2802,14 @@ search.Text = ""
 search.ClearTextOnFocus = false
 search.Font = Enum.Font.Gotham
 search.TextSize = 13
-search.Parent = pFling
+search.Parent = PAGE.fling
 corner(search, 8)
 search:GetPropertyChangedSignal("Text"):Connect(function()
 fl.filter = search.Text
 if fl.refresh then fl.refresh() end
 end)
 end
-addButton(pFling, "🎯  Флинг выбранного", function()
+addButton(PAGE.fling, "🎯  Флинг выбранного", function()
 local t = fl.selected
 if not (t and t.Parent) then
 setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
@@ -2385,7 +2817,7 @@ return
 end
 safeFling(function() return t end, t.Name, setStatus)
 end, ACCENT)
-fl.loopUI = addToggle(pFling, "Луп-флинг выбранного", false, function(v)
+fl.loopUI = addToggle(PAGE.fling, "Луп-флинг выбранного", false, function(v)
 state.loopFling = v
 if not v then return end
 if not (fl.selected and fl.selected.Parent) then
@@ -2400,7 +2832,7 @@ local t = fl.selected
 if t and t.Parent and getHRP(t) and not flinging then
 flinging = true
 setStatus("Флинг → " .. t.Name)
-flingPlayer(t, cfg.flingTime)
+pcall(flingPlayer, t, cfg.flingTime)
 flinging = false
 end
 task.wait(0.35)
@@ -2412,7 +2844,7 @@ local playerListFrame = Instance.new("Frame")
 playerListFrame.Size = UDim2.new(1, 0, 0, 0)
 playerListFrame.AutomaticSize = Enum.AutomaticSize.Y
 playerListFrame.BackgroundTransparency = 1
-playerListFrame.Parent = pFling
+playerListFrame.Parent = PAGE.fling
 local plLayout = Instance.new("UIListLayout", playerListFrame)
 plLayout.Padding = UDim.new(0, 5)
 local function refreshPlayers()
@@ -2493,7 +2925,7 @@ fl.refresh = refreshPlayers
 task.spawn(function()
 while not hubClosed do
 task.wait(1.5)
-if pFling.Visible and not hubClosed then
+if PAGE.fling.Visible and not hubClosed then
 for p, lbl in pairs(fl.cards) do
 if lbl.Parent and p.Parent then
 local role = roleOf(p)
@@ -2504,20 +2936,20 @@ end
 end
 end
 end)
-addButton(pFling, "↻  Обновить список игроков", refreshPlayers)
+addButton(PAGE.fling, "↻  Обновить список игроков", refreshPlayers)
 keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
 keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
 refreshPlayers()
 end
-addSection(pMisc, "Совместимость")
-addButton(pMisc, "Проверить executor / API", function()
+addSection(PAGE.misc, "Совместимость")
+addButton(PAGE.misc, "Проверить executor / API", function()
 setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
 end, ACCENT)
-addSection(pMisc, "Лоадер")
+addSection(PAGE.misc, "Лоадер")
 do
 local runBtn
 local busy = false
-runBtn = addButton(pMisc, "▶  Запустить внешний лоадер", function()
+runBtn = addButton(PAGE.misc, "▶  Запустить внешний лоадер", function()
 if busy then return end
 if LOADER_URL == "" then
 setStatus("✖ Не указан LOADER_URL", Color3.fromRGB(228, 96, 106))
@@ -2555,13 +2987,13 @@ end)
 end)
 end, ACCENT)
 end
-addSection(pMisc, "Защита")
-local setAFUI = addToggle(pMisc, "Анти-флинг", false, setAntiFling)
-addToggle(pMisc, "Анти-кик (только клиентский)", false, setAntiKick)
-addToggle(pMisc, "Анти-AFK", false, setAntiAfk)
-addSection(pMisc, "Голосование")
-addToggle(pMisc, "Авто-голосование", false, setAutoVote)
-addToggle(pMisc, "Случайный вариант", false, function(v) cfg.voteRandom = v end)
+addSection(PAGE.misc, "Защита")
+local setAFUI = addToggle(PAGE.misc, "Анти-флинг", false, setAntiFling)
+addToggle(PAGE.misc, "Анти-кик (только клиентский)", false, setAntiKick)
+addToggle(PAGE.misc, "Анти-AFK", false, setAntiAfk)
+addSection(PAGE.misc, "Голосование")
+addToggle(PAGE.misc, "Авто-голосование", false, setAutoVote)
+addToggle(PAGE.misc, "Случайный вариант", false, function(v) cfg.voteRandom = v end)
 local voteBox = Instance.new("TextBox")
 voteBox.Size = UDim2.new(1, 0, 0, 34)
 voteBox.BackgroundColor3 = ITEM
@@ -2572,7 +3004,7 @@ voteBox.Text = table.concat(cfg.voteWords, ", ")
 voteBox.ClearTextOnFocus = false
 voteBox.Font = Enum.Font.Gotham
 voteBox.TextSize = 13
-voteBox.Parent = pMisc
+voteBox.Parent = PAGE.misc
 corner(voteBox, 8)
 voteBox.FocusLost:Connect(function()
 local words = {}
@@ -2582,9 +3014,9 @@ if w ~= "" then table.insert(words, w) end
 end
 if #words > 0 then cfg.voteWords = words end
 end)
-addSection(pMisc, "Отладка")
+addSection(PAGE.misc, "Отладка")
 local spyOn, oldNC = false, nil
-addToggle(pMisc, "Шпион remote (вывод в F9)", false, function(v)
+addToggle(PAGE.misc, "Шпион remote (вывод в F9)", false, function(v)
 spyOn = v
 if v and COMPAT.hookmetamethod and COMPAT.getnamecallmethod and not oldNC then
 local old
@@ -2608,19 +3040,21 @@ spyOn = false
 setStatus("✖ Executor не поддерживает remote-spy hook", Color3.fromRGB(228, 96, 106))
 end
 end)
-addSection(pMisc, "Меню")
-addButton(pMisc, "⛔  Выключить всё и закрыть", function()
+addSection(PAGE.misc, "Меню")
+addButton(PAGE.misc, "⛔  Выключить всё и закрыть", function()
 if shutdownHub then shutdownHub() end
 end, Color3.fromRGB(180, 55, 65))
 do
-local espTimer = 0
+local espTimer, effectTimer, coinEspTimer = 0, 0, 0
 conns.main = RunService.Heartbeat:Connect(function(dt)
 if state.killAura and not flinging then killAuraTick() end
 if state.autoGun then autoGunTick() end
+if state.autoKnife or state.autoEquipGun then FEATURE.autoEquipTick() end
 if state.speedGlitch then speedGlitchTick() end
 if state.troll then trollTick() end
 local hum = getHum()
 if hum then
+if state.antiSit and hum.Sit then hum.Sit = false; pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
 if state.speed then hum.WalkSpeed = cfg.walkSpeed end
 if state.jump then
 hum.UseJumpPower = true
@@ -2631,7 +3065,19 @@ espTimer += dt
 if espTimer >= 0.15 then
 espTimer = 0
 if state.esp or state.espGun then updateESP() end
+if state.roleTracers then FEATURE.updateRoleTracers() end
+if state.aimFovCircle then FEATURE.updateAimCircle() end
 updateGodlyVisual()
+end
+coinEspTimer += dt
+if state.coinESP and coinEspTimer >= 0.5 then
+ coinEspTimer = 0
+ FEATURE.updateCoinESP()
+end
+effectTimer += dt
+if state.hideLocalEffects and effectTimer >= 1 then
+ effectTimer = 0
+ FEATURE.setLocalEffectsHidden(true)
 end
 end)
 end
@@ -3144,6 +3590,11 @@ end
 pcall(setNoclip, false)
 pcall(cleanFly)
 pcall(clearAllESP)
+pcall(FEATURE.clearCoinESP)
+pcall(FEATURE.clearRoleTracers)
+pcall(FEATURE.setFreezePosition, false)
+pcall(FEATURE.setLowGravity, false)
+pcall(FEATURE.setLocalEffectsHidden, false)
 pcall(clearGodlyVisual)
 pcall(restoreWalls, true)
 pcall(stopAnim)
@@ -3181,7 +3632,7 @@ if REG.layout then REG.layout() end
 end
 win:GetPropertyChangedSignal("Visible"):Connect(applyDock)
 applyDock()
-addToggle(pMisc, "Экранные кнопки (☰ остаётся)", true, function(v)
+addToggle(PAGE.misc, "Экранные кнопки (☰ остаётся)", true, function(v)
 dockOn = v
 applyDock()
 end)
@@ -3292,65 +3743,65 @@ frames, fpsT = 0, now
 end
 end)
 end
-addSlider(pMisc, "Размытие фона (стекло)", 0, 40, cfg.blur, function(v)
+addSlider(PAGE.misc, "Размытие фона (стекло)", 0, 40, cfg.blur, function(v)
 cfg.blur = v
 if not hidden then blur.Size = v end
 end)
-addSlider(pMisc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
+addSlider(PAGE.misc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
 cfg.uiScale = v
 applyResponsiveMenu()
 if not hidden then menuScale.Scale = baseScale() end
 end)
-addSlider(pMisc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
+addSlider(PAGE.misc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
 cfg.uiAlpha = v
 win.BackgroundTransparency = v / 100
 end)
-addSlider(pMisc, "Размер кнопок", 40, 90, cfg.dockSize, function(v)
+addSlider(PAGE.misc, "Размер кнопок", 40, 90, cfg.dockSize, function(v)
 cfg.dockSize = v
 if REG.layout then REG.layout() end
 end)
-addButton(pMisc, "↺  Сбросить положение кнопок", function()
+addButton(PAGE.misc, "↺  Сбросить положение кнопок", function()
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
 setStatus("✔ Кнопки возвращены на место", Color3.fromRGB(74, 200, 140))
 end)
 if TOUCH_DEVICE then
-local pMobile = createTab("Телефон", "📱")
-addSection(pMobile, "Панель быстрого доступа")
-addSlider(pMobile, "Размер кнопок", 44, 80, cfg.dockSize, function(v)
+PAGE.mobile = createTab("Телефон", "📱")
+addSection(PAGE.mobile, "Панель быстрого доступа")
+addSlider(PAGE.mobile, "Размер кнопок", 44, 80, cfg.dockSize, function(v)
 cfg.dockSize = v
 if REG.layout then REG.layout() end
 end)
-addToggle(pMobile, "Компактные подписи кнопок", cfg.dockCompact, function(v)
+addToggle(PAGE.mobile, "Компактные подписи кнопок", cfg.dockCompact, function(v)
 cfg.dockCompact = v
 if REG.layout then REG.layout() end
 end)
-addSlider(pMobile, "Прозрачность кнопок", 0, 75, cfg.dockAlpha, function(v)
+addSlider(PAGE.mobile, "Прозрачность кнопок", 0, 75, cfg.dockAlpha, function(v)
 cfg.dockAlpha = v
 if REG.layout then REG.layout() end
 end)
-addSlider(pMobile, "Расстояние между кнопками", 4, 18, cfg.dockGap, function(v)
+addSlider(PAGE.mobile, "Расстояние между кнопками", 4, 18, cfg.dockGap, function(v)
 cfg.dockGap = v
 if REG.layout then REG.layout() end
 end)
-addButton(pMobile, "⇄  Перенести панель на другую сторону", function()
+addButton(PAGE.mobile, "⇄  Перенести панель на другую сторону", function()
 cfg.dockSide = string.upper(tostring(cfg.dockSide)) == "LEFT" and "RIGHT" or "LEFT"
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
 setStatus(cfg.dockSide == "LEFT" and "Панель расположена слева" or "Панель расположена справа", ACCENT)
 end, ACCENT)
-addButton(pMobile, "↺  Сбросить расположение панели", function()
+addButton(PAGE.mobile, "↺  Сбросить расположение панели", function()
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
 setStatus("✔ Положение панели сброшено", Color3.fromRGB(74, 200, 140))
 end)
-addSection(pMobile, "Удаление экранных кнопок")
+addSection(PAGE.mobile, "Удаление экранных кнопок")
 local managedDockControls = {}
 for _, item in ipairs(REG.dockButtons) do
 if item.btn and not item.btn:GetAttribute("always") then
 local controlLabel = "Показывать: " .. item.key
 local hidden = type(cfg.dockHidden) == "table" and cfg.dockHidden[item.key] == true
-managedDockControls[item.key] = addToggle(pMobile, controlLabel, not hidden, function(visible)
+managedDockControls[item.key] = addToggle(PAGE.mobile, controlLabel, not hidden, function(visible)
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 cfg.dockHidden[item.key] = not visible
 applyDock()
@@ -3358,7 +3809,7 @@ if COMPAT.saveActive then pcall(COMPAT.saveActive) end
 end)
 end
 end
-addButton(pMobile, "↺  Вернуть все экранные кнопки", function()
+addButton(PAGE.mobile, "↺  Вернуть все экранные кнопки", function()
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 for _, item in ipairs(REG.dockButtons) do
 if item.btn and not item.btn:GetAttribute("always") then
@@ -3370,8 +3821,8 @@ end
 applyDock()
 setStatus("✔ Все экранные кнопки восстановлены", Color3.fromRGB(74, 200, 140))
 end, ACCENT)
-addSection(pMobile, "Размер и ориентация")
-addButton(pMobile, "⛶  Подогнать меню под экран", function()
+addSection(PAGE.mobile, "Размер и ориентация")
+addButton(PAGE.mobile, "⛶  Подогнать меню под экран", function()
 applyResponsiveMenu()
 if REG.layout then REG.layout() end
 setStatus("✔ Размер меню обновлён", Color3.fromRGB(74, 200, 140))
@@ -3388,7 +3839,7 @@ mobileInfo.TextWrapped = true
 mobileInfo.TextXAlignment = Enum.TextXAlignment.Left
 mobileInfo.TextYAlignment = Enum.TextYAlignment.Top
 mobileInfo.Text = tr("Телефон: меню подстраивается под портретную и альбомную ориентацию. Для движения используйте стандартный джойстик Roblox; в режиме полёта кнопки ▲ и ▼ отвечают за высоту. Перетащите экранные кнопки через режим ✥.")
-mobileInfo.Parent = pMobile
+mobileInfo.Parent = PAGE.mobile
 local mobileInfoPad = Instance.new("UIPadding")
 mobileInfoPad.PaddingTop = UDim.new(0, 10)
 mobileInfoPad.PaddingBottom = UDim.new(0, 10)
@@ -3470,7 +3921,7 @@ if u:sub(1, 1) == "/" then return origin .. u end
 local dir = (GALLERY_URL:gsub("[^/]*$", ""))
 return dir .. (u:gsub("^%./", ""))
 end
-local pBg = createTab("Фоны", "🖼")
+PAGE.bg = createTab("Фоны", "🖼")
 local galleryFrame = Instance.new("Frame")
 galleryFrame.Size = UDim2.new(1, 0, 0, 0)
 galleryFrame.AutomaticSize = Enum.AutomaticSize.Y
@@ -3515,20 +3966,20 @@ addButton(galleryFrame, tr("🖼  Фон ") .. i, function() task.spawn(applyUrl
 end
 setStatus("✔ Найдено фонов: " .. #urls, Color3.fromRGB(74, 200, 140))
 end
-addSection(pBg, "Градиенты")
+addSection(PAGE.bg, "Градиенты")
 for i, g in ipairs(GRADIENTS) do
-addButton(pBg, "🎨  " .. tr(g[1]), function() applyGradient(i) end)
+addButton(PAGE.bg, "🎨  " .. tr(g[1]), function() applyGradient(i) end)
 end
-addSection(pBg, "Картинка")
-addSlider(pBg, "Прозрачность картинки (%)", 5, 95, cfg.bgAlpha, function(v)
+addSection(PAGE.bg, "Картинка")
+addSlider(PAGE.bg, "Прозрачность картинки (%)", 5, 95, cfg.bgAlpha, function(v)
 cfg.bgAlpha = v
 bgImg.ImageTransparency = v / 100
 end)
-addButton(pBg, "✖  Убрать картинку", function() setBgImage(nil) end, Color3.fromRGB(150, 60, 80))
-addSection(pBg, "Галерея с сайта")
-addButton(pBg, "🔄  Найти фоны на сайте", function() task.spawn(scanGallery) end, ACCENT)
-galleryFrame.Parent = pBg
-addSection(pBg, "Своя ссылка")
+addButton(PAGE.bg, "✖  Убрать картинку", function() setBgImage(nil) end, Color3.fromRGB(150, 60, 80))
+addSection(PAGE.bg, "Галерея с сайта")
+addButton(PAGE.bg, "🔄  Найти фоны на сайте", function() task.spawn(scanGallery) end, ACCENT)
+galleryFrame.Parent = PAGE.bg
+addSection(PAGE.bg, "Своя ссылка")
 do
 local bgBox = Instance.new("TextBox")
 bgBox.Size = UDim2.new(1, 0, 0, 34)
@@ -3541,9 +3992,9 @@ bgBox.ClearTextOnFocus = false
 bgBox.TextTruncate = Enum.TextTruncate.AtEnd
 bgBox.Font = Enum.Font.Gotham
 bgBox.TextSize = 13
-bgBox.Parent = pBg
+bgBox.Parent = PAGE.bg
 corner(bgBox, 8)
-addButton(pBg, "▶  Поставить фон", function()
+addButton(PAGE.bg, "▶  Поставить фон", function()
 if bgBox.Text:find("^https?://") then
 task.spawn(applyUrl, bgBox.Text)
 else
@@ -3551,8 +4002,8 @@ setStatus("✖ Вставь ссылку, начинающуюся с http", Col
 end
 end, ACCENT)
 end
-addSection(pMisc, "Настройки")
-addButton(pMisc, "💾  Сохранить настройки", function()
+addSection(PAGE.misc, "Настройки")
+addButton(PAGE.misc, "💾  Сохранить настройки", function()
 if (COMPAT.saveActive and COMPAT.saveActive()) or saveSettings() then
 setStatus("✔ Настройки сохранены", Color3.fromRGB(74, 200, 140))
 else
@@ -3719,8 +4170,8 @@ COMPAT.saveActive = function()
 local ok = saveConfig(meta.last, true)
 return ok
 end
-local pCfg = createTab("Конфиги", "💾")
-addSection(pCfg, "Совместимость")
+PAGE.cfg = createTab("Конфиги", "💾")
+addSection(PAGE.cfg, "Совместимость")
 local function esc(s) return (tostring(s):gsub("[<>&]", "")) end
 local function mark(ok)
 return ok and "<font color='#50e696'>✔</font>" or "<font color='#e4606a'>✖</font>"
@@ -3748,7 +4199,7 @@ local card = Instance.new("Frame")
 card.Size = UDim2.new(1, 0, 0, 0)
 card.AutomaticSize = Enum.AutomaticSize.Y
 card.BackgroundColor3 = ITEM
-card.Parent = pCfg
+card.Parent = PAGE.cfg
 corner(card, 8)
 local cpad = Instance.new("UIPadding", card)
 cpad.PaddingTop, cpad.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
@@ -3766,9 +4217,9 @@ clbl.TextXAlignment = Enum.TextXAlignment.Left
 clbl.TextYAlignment = Enum.TextYAlignment.Top
 clbl.Text = table.concat(lines, "\n")
 clbl.Parent = card
-addSection(pCfg, "Сохранение")
+addSection(PAGE.cfg, "Сохранение")
 local function metaToggle(text, key)
-addToggle(pCfg, text, meta[key], function(v)
+addToggle(PAGE.cfg, text, meta[key], function(v)
 meta[key] = v
 saveMeta()
 end)
@@ -3777,7 +4228,7 @@ end
 metaToggle("Автосохранение (каждые 12 с)", "autosave")
 metaToggle("Автозагрузка последнего конфига", "autoload")
 metaToggle("Загружать состояние тумблеров", "restoreToggles")
-addSection(pCfg, "Мои конфиги")
+addSection(PAGE.cfg, "Мои конфиги")
 local nameBox = Instance.new("TextBox")
 nameBox.Size = UDim2.new(1, 0, 0, 34)
 nameBox.BackgroundColor3 = ITEM
@@ -3788,7 +4239,7 @@ nameBox.Text = meta.last
 nameBox.ClearTextOnFocus = false
 nameBox.Font = Enum.Font.Gotham
 nameBox.TextSize = 13
-nameBox.Parent = pCfg
+nameBox.Parent = PAGE.cfg
 corner(nameBox, 8)
 local listFrame = Instance.new("Frame")
 local refreshList
@@ -3804,7 +4255,7 @@ b.Parent = parent
 corner(b, 7)
 return b
 end
-addButton(pCfg, "💾  Сохранить конфиг", function()
+addButton(PAGE.cfg, "💾  Сохранить конфиг", function()
 local name = sanitize(nameBox.Text)
 if name == "" then
 setStatus("✖ Введи название конфига", AMBER)
@@ -3823,7 +4274,7 @@ end, ACCENT)
 listFrame.Size = UDim2.new(1, 0, 0, 0)
 listFrame.AutomaticSize = Enum.AutomaticSize.Y
 listFrame.BackgroundTransparency = 1
-listFrame.Parent = pCfg
+listFrame.Parent = PAGE.cfg
 local lay = Instance.new("UIListLayout", listFrame)
 lay.Padding = UDim.new(0, 5)
 function refreshList()
@@ -3876,8 +4327,8 @@ refreshList()
 end)
 end
 end
-addSection(pCfg, "Обмен")
-addButton(pCfg, "📋  Скопировать текущий конфиг", function()
+addSection(PAGE.cfg, "Обмен")
+addButton(PAGE.cfg, "📋  Скопировать текущий конфиг", function()
 if not COMPAT.setclipboard then
 setStatus("✖ В executor нет setclipboard", RED)
 return
@@ -3900,9 +4351,9 @@ importBox.ClearTextOnFocus = false
 importBox.TextTruncate = Enum.TextTruncate.AtEnd
 importBox.Font = Enum.Font.Gotham
 importBox.TextSize = 13
-importBox.Parent = pCfg
+importBox.Parent = PAGE.cfg
 corner(importBox, 8)
-addButton(pCfg, "📥  Импортировать из поля", function()
+addButton(PAGE.cfg, "📥  Импортировать из поля", function()
 local data = jdecode(importBox.Text)
 if not data or type(data.cfg) ~= "table" then
 setStatus("✖ Некорректный JSON конфига", RED)

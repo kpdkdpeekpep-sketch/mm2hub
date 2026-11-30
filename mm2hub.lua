@@ -562,6 +562,7 @@ local s = Instance.new("UIStroke")
 s.Color = col or Color3.fromRGB(60, 60, 80)
 s.Thickness = t or 1
 s.Parent = o
+return s
 end
 local function tween(o, t, props)
 TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad), props):Play()

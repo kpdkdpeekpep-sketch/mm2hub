@@ -518,8 +518,9 @@ local ITEM   = Color3.fromRGB(40, 40, 54)
 local TEXT   = Color3.fromRGB(235, 235, 245)
 local DIM    = Color3.fromRGB(150, 150, 170)
 local gui = Instance.new("ScreenGui")
-gui.Name = "MM2HubV3"
+gui.Name = "MM2HubV4"
 gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 local guiParent
 if COMPAT.gethui then
 local ok, result = pcall(COMPAT.gethui)
@@ -529,6 +530,19 @@ if not guiParent then
 local ok, result = pcall(function() return game:GetService("CoreGui") end)
 if ok then guiParent = result end
 end
+local function removePreviousHub(container)
+if not container then return end
+pcall(function()
+for _, oldGui in ipairs(container:GetChildren()) do
+if oldGui:IsA("ScreenGui") and (oldGui.Name == "MM2HubV3" or oldGui.Name == "MM2HubV4" or oldGui.Name == "MM2HubUltimate") then
+oldGui:Destroy()
+end
+end
+end)
+end
+removePreviousHub(guiParent)
+local playerGui = lp:FindFirstChildOfClass("PlayerGui")
+if playerGui ~= guiParent then removePreviousHub(playerGui) end
 local parentOK = false
 if guiParent then parentOK = pcall(function() gui.Parent = guiParent end) end
 if not parentOK then
@@ -799,6 +813,8 @@ win.BackgroundColor3 = Color3.fromRGB(18, 17, 29)
 win.BackgroundTransparency = math.clamp((tonumber(cfg.uiAlpha) or 22) / 100, 0, 0.72)
 win.BorderSizePixel = 0
 win.ClipsDescendants = true
+win.Visible = false
+win.ZIndex = 1
 win.Parent = gui
 corner(win, 15)
 do
@@ -813,6 +829,7 @@ local top = Instance.new("Frame")
 top.Size = UDim2.new(1, 0, 0, 38)
 top.BackgroundColor3 = Color3.fromRGB(37, 31, 62)
 top.BorderSizePixel = 0
+top.ZIndex = 3
 top.Parent = win
 corner(top, 15)
 do
@@ -890,6 +907,7 @@ end
 local side = Instance.new("ScrollingFrame")
 side.ScrollBarThickness = TOUCH_DEVICE and 3 or 0
 side.Active = true
+side.ZIndex = 2
 side.AutomaticCanvasSize = Enum.AutomaticSize.Y
 side.CanvasSize = UDim2.new()
 side.Size = UDim2.new(0, 120, 1, -50)
@@ -919,6 +937,7 @@ local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -144, 1, -66)
 content.Position = UDim2.new(0, 136, 0, 44)
 content.BackgroundTransparency = 1
+content.ZIndex = 2
 content.Parent = win
 local tabs = {}
 local function createTab(name, icon)
@@ -2522,6 +2541,7 @@ REG.statusDot.BackgroundColor3 = Color3.fromRGB(93, 220, 159)
 REG.statusDot.BorderSizePixel = 0
 REG.statusDot.Parent = REG.statusPill
 corner(REG.statusDot, 3)
+REG.statusPill.ZIndex = 3
 local statusLbl = Instance.new("TextLabel")
 statusLbl.Size = UDim2.new(1, -24, 1, 0)
 statusLbl.Position = UDim2.new(0, 19, 0, 0)
@@ -4592,9 +4612,47 @@ if meta.autosave and not hubClosed then pcall(saveConfig, meta.last, true) end
 if origShutdown then origShutdown() end
 end
 end
-setupConfigs()
+local setupOk, setupError = pcall(setupConfigs)
+if not setupOk then warn("[MM2 Hub] Settings setup error: " .. tostring(setupError)) end
 if cfg.bgUrl ~= "" then task.spawn(applyUrl, cfg.bgUrl) end
-tabs["Combat"].page.Visible = true
-tabs["Combat"].btn.BackgroundTransparency = 0.3
-tabs["Combat"].btn.TextColor3 = TEXT
-tabs["Combat"].bar.BackgroundTransparency = 0
+-- Final UI repair: avoid showing an empty window while the hub is building.
+for _, tabInfo in pairs(tabs) do
+if tabInfo.btn then tabInfo.btn.Visible = true; tabInfo.btn.ZIndex = 4 end
+if tabInfo.page then tabInfo.page.Visible = false; tabInfo.page.ZIndex = 3 end
+if tabInfo.bar then tabInfo.bar.ZIndex = 5 end
+end
+local initialTab = tabs["Combat"] or tabs["Visuals"]
+if not initialTab then
+local _, fallbackTab = next(tabs)
+initialTab = fallbackTab
+end
+if initialTab then
+initialTab.page.Visible = true
+initialTab.btn.BackgroundTransparency = 0.3
+initialTab.btn.TextColor3 = TEXT
+initialTab.bar.BackgroundTransparency = 0
+end
+top.Visible = true
+title.Visible = true
+hideBtn.Visible = true
+closeBtn.Visible = true
+side.Visible = true
+content.Visible = true
+REG.statusPill.Visible = true
+for _, object in ipairs(win:GetDescendants()) do
+if object:IsA("GuiObject") then
+if object.Name == "Shine" or object.Name == "Bg" then
+object.ZIndex = 0
+elseif object:IsDescendantOf(top) then
+object.ZIndex = 5
+elseif object:IsDescendantOf(side) or object:IsDescendantOf(content) then
+object.ZIndex = 4
+else
+object.ZIndex = 4
+end
+end
+end
+gui.Enabled = true
+win.Visible = true
+if REG.layout then REG.layout() end
+applyDock()

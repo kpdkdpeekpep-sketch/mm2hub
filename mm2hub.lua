@@ -36,11 +36,6 @@ local function currentViewport()
 local camera = workspace.CurrentCamera
 return camera and camera.ViewportSize or Vector2.new(1280, 720)
 end
-local function phoneLayoutActive()
-if not TOUCH_DEVICE then return false end
-local viewport = currentViewport()
-return not UserInputService.KeyboardEnabled or math.min(viewport.X, viewport.Y) <= 900
-end
 local COMPAT = (function()
 local function getValue(name)
 local value
@@ -180,6 +175,11 @@ mark(api.hookmetamethod ~= nil and api.getnamecallmethod ~= nil))
 end
 return api
 end)()
+COMPAT.phoneLayoutActive = function()
+if not TOUCH_DEVICE then return false end
+local viewport = currentViewport()
+return not UserInputService.KeyboardEnabled or math.min(viewport.X, viewport.Y) <= 900
+end
 local LANGUAGE = "RU"
 local TRANSLATIONS = {
 EN = {
@@ -422,36 +422,36 @@ return false, "таймаут " .. timeout .. " c (HttpGet завис)"
 end
 return ok, result
 end
-local function getHRP(p)
+COMPAT.getHRP = function(p)
 local c = (p or lp).Character
 return c and c:FindFirstChild("HumanoidRootPart")
 end
-local function getHum(p)
+COMPAT.getHum = function(p)
 local c = (p or lp).Character
 return c and c:FindFirstChildOfClass("Humanoid")
 end
-local function findTool(p, name)
+COMPAT.findTool = function(p, name)
 local c, bp = p.Character, p:FindFirstChild("Backpack")
 return (c and c:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
 end
-local function roleOf(p)
-if findTool(p, "Knife") then return "Murderer" end
-if findTool(p, "Gun") then return "Sheriff" end
+COMPAT.roleOf = function(p)
+if COMPAT.findTool(p, "Knife") then return "Murderer" end
+if COMPAT.findTool(p, "Gun") then return "Sheriff" end
 return "Innocent"
 end
-local function findByRole(role)
+COMPAT.findByRole = function(role)
 for _, p in ipairs(Players:GetPlayers()) do
-if p ~= lp and roleOf(p) == role and getHRP(p) then return p end
+if p ~= lp and COMPAT.roleOf(p) == role and COMPAT.getHRP(p) then return p end
 end
 end
 local HttpService = game:GetService("HttpService")
 local SAVE_FILE = "MM2Hub_settings.json"
-local function saveSettings()
+COMPAT.saveSettings = function()
 if not COMPAT.writefile then return false end
 local ok = pcall(function() COMPAT.writefile(SAVE_FILE, HttpService:JSONEncode(cfg)) end)
 return ok
 end
-local function loadSettings()
+COMPAT.loadSettings = function()
 if not (COMPAT.isfile and COMPAT.readfile) then return end
 local existsOK, exists = pcall(COMPAT.isfile, SAVE_FILE)
 if not existsOK or not exists then return end
@@ -462,12 +462,12 @@ if cfg[k] ~= nil and type(cfg[k]) == type(v) then cfg[k] = v end
 end
 end)
 end
-loadSettings()
+COMPAT.loadSettings()
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 local FEATURE = {}
 local FARM_ROTATION = CFrame.Angles(math.rad(90), 0, 0)
 local farmOffsetMode = "Y-4"
-local function getFarmOffset()
+COMPAT.getFarmOffset = function()
 if farmOffsetMode == "Z+4" then
 return Vector3.new(0, 0, 4)
 end
@@ -488,8 +488,8 @@ freezePosition=false, antiSit=false, lowGravity=false, hideLocalEffects=false,
 loopRandomFling=false, flingBatchStop=false,
 }
 FEATURE.equipNamedTool = function(name)
-local tool = findTool(lp, name)
-local hum = getHum()
+local tool = COMPAT.findTool(lp, name)
+local hum = COMPAT.getHum()
 if not tool or not hum then return false end
 if tool.Parent ~= lp.Character then
 local ok = pcall(function() hum:EquipTool(tool) end)
@@ -506,7 +506,7 @@ local flinging = false
 local shutdownHub
 local hubClosed = false
 local externalConnections = {}
-local function keepConnection(connection)
+COMPAT.keepConnection = function(connection)
 if connection then table.insert(externalConnections, connection) end
 return connection
 end
@@ -530,7 +530,7 @@ if not guiParent then
 local ok, result = pcall(function() return game:GetService("CoreGui") end)
 if ok then guiParent = result end
 end
-local function removePreviousHub(container)
+COMPAT.removePreviousHub = function(container)
 if not container then return end
 pcall(function()
 for _, oldGui in ipairs(container:GetChildren()) do
@@ -540,9 +540,9 @@ end
 end
 end)
 end
-removePreviousHub(guiParent)
+COMPAT.removePreviousHub(guiParent)
 local playerGui = lp:FindFirstChildOfClass("PlayerGui")
-if playerGui ~= guiParent then removePreviousHub(playerGui) end
+if playerGui ~= guiParent then COMPAT.removePreviousHub(playerGui) end
 local parentOK = false
 if guiParent then parentOK = pcall(function() gui.Parent = guiParent end) end
 if not parentOK then
@@ -552,20 +552,30 @@ gui.DisplayOrder = 9999
 local espFolder = Instance.new("Folder")
 espFolder.Name = "ESP"
 espFolder.Parent = gui
-local function corner(o, r)
+COMPAT.corner = function(o, r)
 local c = Instance.new("UICorner")
 c.CornerRadius = UDim.new(0, r or 8)
 c.Parent = o
 end
-local function stroke(o, col, t)
-local s = Instance.new("UIStroke")
+COMPAT.stroke = function(o, col, t)
+if not o then return nil end
+local ok, s = pcall(Instance.new, "UIStroke")
+if not ok or not s then return nil end
+local configured = pcall(function()
 s.Color = col or Color3.fromRGB(60, 60, 80)
 s.Thickness = t or 1
 s.Parent = o
+end)
+if not configured then pcall(function() s:Destroy() end); return nil end
 return s
 end
-local function tween(o, t, props)
-TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad), props):Play()
+COMPAT.tween = function(o, t, props)
+if not o or type(props) ~= "table" then return nil end
+local ok, animation = pcall(function()
+return TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad), props)
+end)
+if ok and animation then pcall(function() animation:Play() end); return animation end
+return nil
 end
 local REG = {toggles = {}, sliders = {}}
 local languageChosen = false
@@ -587,8 +597,8 @@ langCard.BackgroundColor3 = Color3.fromRGB(28, 28, 42)
 langCard.BorderSizePixel = 0
 langCard.ZIndex = 101
 langCard.Parent = langScreen
-corner(langCard, 14)
-stroke(langCard, Color3.fromRGB(122, 100, 255), 1.5)
+COMPAT.corner(langCard, 14)
+COMPAT.stroke(langCard, Color3.fromRGB(122, 100, 255), 1.5)
 local langTitle = Instance.new("TextLabel")
 langTitle.Size = UDim2.new(1, -50, 0, 42)
 langTitle.Position = UDim2.new(0, 15, 0, 8)
@@ -609,7 +619,7 @@ langClose.TextSize = 13
 langClose.TextColor3 = Color3.new(1, 1, 1)
 langClose.ZIndex = 105
 langClose.Parent = langCard
-corner(langClose, 7)
+COMPAT.corner(langClose, 7)
 langClose.MouseButton1Click:Connect(function()
 startupCancelled = true
 languageChosen = true
@@ -630,8 +640,8 @@ hit.Text = ""
 hit.AutoButtonColor = true
 hit.ZIndex = 104
 hit.Parent = langCard
-corner(hit, 10)
-stroke(hit, Color3.fromRGB(75, 75, 105), 1)
+COMPAT.corner(hit, 10)
+COMPAT.stroke(hit, Color3.fromRGB(75, 75, 105), 1)
 local flag = Instance.new("ImageLabel")
 flag.AnchorPoint = Vector2.new(0.5, 0)
 flag.Position = UDim2.new(0.5, 0, 0, 12)
@@ -691,7 +701,7 @@ card.Parent = screen
 local cardScale = Instance.new("UIScale")
 cardScale.Scale = 0.88
 cardScale.Parent = card
-tween(cardScale, 0.45, {Scale = 1})
+COMPAT.tween(cardScale, 0.45, {Scale = 1})
 local ring = Instance.new("Frame")
 ring.AnchorPoint = Vector2.new(0.5, 0)
 ring.Position = UDim2.new(0.5, 0, 0, 0)
@@ -699,7 +709,7 @@ ring.Size = UDim2.new(0, 112, 0, 112)
 ring.BackgroundTransparency = 1
 ring.ZIndex = 202
 ring.Parent = card
-corner(ring, 56)
+COMPAT.corner(ring, 56)
 local ringStroke = Instance.new("UIStroke")
 ringStroke.Thickness = 3
 ringStroke.Color = Color3.new(1, 1, 1)
@@ -757,14 +767,14 @@ track.BackgroundColor3 = Color3.fromRGB(52, 48, 84)
 track.BorderSizePixel = 0
 track.ZIndex = 203
 track.Parent = card
-corner(track, 3)
+COMPAT.corner(track, 3)
 local fillBar = Instance.new("Frame")
 fillBar.Size = UDim2.new(0, 0, 1, 0)
 fillBar.BackgroundColor3 = Color3.new(1, 1, 1)
 fillBar.BorderSizePixel = 0
 fillBar.ZIndex = 204
 fillBar.Parent = track
-corner(fillBar, 3)
+COMPAT.corner(fillBar, 3)
 local fillGrad = Instance.new("UIGradient")
 fillGrad.Color = ColorSequence.new(ACCENT, CYAN)
 fillGrad.Parent = fillBar
@@ -817,10 +827,10 @@ win.ClipsDescendants = true
 win.Visible = false
 win.ZIndex = 1
 win.Parent = gui
-corner(win, 15)
+COMPAT.corner(win, 15)
 do
-local windowStroke = stroke(win, Color3.fromRGB(108, 91, 190), 1.35)
-windowStroke.Transparency = 0.22
+local windowStroke = COMPAT.stroke(win, Color3.fromRGB(108, 91, 190), 1.35)
+if windowStroke then windowStroke.Transparency = 0.22 end
 local windowGradient = Instance.new("UIGradient")
 windowGradient.Rotation = 125
 windowGradient.Color = ColorSequence.new(Color3.fromRGB(28, 24, 45), Color3.fromRGB(16, 17, 27))
@@ -832,7 +842,7 @@ top.BackgroundColor3 = Color3.fromRGB(37, 31, 62)
 top.BorderSizePixel = 0
 top.ZIndex = 3
 top.Parent = win
-corner(top, 15)
+COMPAT.corner(top, 15)
 do
 local topGradient = Instance.new("UIGradient")
 topGradient.Rotation = 0
@@ -879,7 +889,7 @@ b.TextSize = 14
 b.TextColor3 = Color3.new(1, 1, 1)
 b.AutoButtonColor = true
 b.Parent = top
-corner(b, 7)
+COMPAT.corner(b, 7)
 return b
 end
 local closeBtn = headBtn("✕", -34, Color3.fromRGB(200, 70, 80))
@@ -892,7 +902,7 @@ or i.UserInputType == Enum.UserInputType.Touch then
 dragging, startMouse, startPos = true, i.Position, win.Position
 end
 end)
-keepConnection(UserInputService.InputChanged:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputChanged:Connect(function(i)
 if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement
 or i.UserInputType == Enum.UserInputType.Touch) then
 local d = i.Position - startMouse
@@ -900,7 +910,7 @@ win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
 startPos.Y.Scale, startPos.Y.Offset + d.Y)
 end
 end))
-keepConnection(UserInputService.InputEnded:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputEnded:Connect(function(i)
 if i.UserInputType == Enum.UserInputType.MouseButton1
 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
@@ -916,7 +926,7 @@ side.Position = UDim2.new(0, 8, 0, 44)
 side.BackgroundColor3 = PANEL
 side.BorderSizePixel = 0
 side.Parent = win
-corner(side, 11)
+COMPAT.corner(side, 11)
 do
 local sideGradient = Instance.new("UIGradient")
 sideGradient.Rotation = 90
@@ -955,7 +965,7 @@ btn.TextXAlignment = Enum.TextXAlignment.Left
 btn.TextYAlignment = Enum.TextYAlignment.Center
 btn.AutoButtonColor = false
 btn.Parent = side
-corner(btn, 8)
+COMPAT.corner(btn, 8)
 local pad = Instance.new("UIPadding", btn)
 pad.PaddingLeft = UDim.new(0, 10)
 local page = Instance.new("ScrollingFrame")
@@ -984,27 +994,27 @@ bar.BackgroundColor3 = ACCENT
 bar.BackgroundTransparency = 1
 bar.BorderSizePixel = 0
 bar.Parent = btn
-corner(bar, 2)
+COMPAT.corner(bar, 2)
 tabs[name] = {btn = btn, page = page, bar = bar}
 btn.MouseEnter:Connect(function()
-if not page.Visible then tween(btn, 0.12, {BackgroundTransparency = 0.75}) end
+if not page.Visible then COMPAT.tween(btn, 0.12, {BackgroundTransparency = 0.75}) end
 end)
 btn.MouseLeave:Connect(function()
-if not page.Visible then tween(btn, 0.12, {BackgroundTransparency = 1}) end
+if not page.Visible then COMPAT.tween(btn, 0.12, {BackgroundTransparency = 1}) end
 end)
 btn.MouseButton1Click:Connect(function()
 for _, t in pairs(tabs) do
 t.page.Visible = false
-tween(t.btn, 0.15, {BackgroundTransparency = 1, TextColor3 = DIM})
-tween(t.bar, 0.15, {BackgroundTransparency = 1})
+COMPAT.tween(t.btn, 0.15, {BackgroundTransparency = 1, TextColor3 = DIM})
+COMPAT.tween(t.bar, 0.15, {BackgroundTransparency = 1})
 end
 page.Visible = true
-tween(btn, 0.15, {BackgroundTransparency = 0.3, TextColor3 = TEXT})
-tween(bar, 0.15, {BackgroundTransparency = 0})
+COMPAT.tween(btn, 0.15, {BackgroundTransparency = 0.3, TextColor3 = TEXT})
+COMPAT.tween(bar, 0.15, {BackgroundTransparency = 0})
 end)
 return page
 end
-local function addSection(page, text)
+COMPAT.addSection = function(page, text)
 local holder = Instance.new("Frame")
 holder.Size = UDim2.new(1, 0, 0, 24)
 holder.BackgroundTransparency = 1
@@ -1032,21 +1042,21 @@ NumberSequenceKeypoint.new(1, 1),
 })
 lg.Parent = line
 end
-local function addToggle(page, text, default, callback)
+COMPAT.addToggle = function(page, text, default, callback)
 local row = Instance.new("TextButton")
 row.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 44 or 36)
 row.BackgroundColor3 = ITEM
 row.Text = ""
 row.AutoButtonColor = false
 row.Parent = page
-corner(row, 9)
+COMPAT.corner(row, 9)
 local rowStroke = Instance.new("UIStroke")
 rowStroke.Color = Color3.fromRGB(112, 101, 156)
 rowStroke.Thickness = 1
 rowStroke.Transparency = 0.86
 rowStroke.Parent = row
-row.MouseEnter:Connect(function() if not TOUCH_DEVICE then tween(rowStroke, 0.12, {Transparency = 0.56}) end end)
-row.MouseLeave:Connect(function() tween(rowStroke, 0.12, {Transparency = 0.86}) end)
+row.MouseEnter:Connect(function() if not TOUCH_DEVICE then COMPAT.tween(rowStroke, 0.12, {Transparency = 0.56}) end end)
+row.MouseLeave:Connect(function() COMPAT.tween(rowStroke, 0.12, {Transparency = 0.86}) end)
 local lbl = Instance.new("TextLabel")
 lbl.Size = UDim2.new(1, -60, 1, 0)
 lbl.Position = UDim2.new(0, 12, 0, 0)
@@ -1063,19 +1073,19 @@ pill.Size = UDim2.new(0, 38, 0, 20)
 pill.Position = UDim2.new(1, -50, 0.5, -10)
 pill.BackgroundColor3 = Color3.fromRGB(70, 70, 90)
 pill.Parent = row
-corner(pill, 10)
+COMPAT.corner(pill, 10)
 local knob = Instance.new("Frame")
 knob.Size = UDim2.new(0, 16, 0, 16)
 knob.Position = UDim2.new(0, 2, 0.5, -8)
 knob.BackgroundColor3 = Color3.new(1, 1, 1)
 knob.Parent = pill
-corner(knob, 8)
+COMPAT.corner(knob, 8)
 local on = false
 local function set(v, silent)
 on = v
-tween(pill, 0.15, {BackgroundColor3 = on and ACCENT or Color3.fromRGB(70, 70, 90)})
-tween(knob, 0.15, {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)})
-tween(lbl, 0.15, {TextColor3 = on and Color3.fromRGB(196, 184, 255) or TEXT})
+COMPAT.tween(pill, 0.15, {BackgroundColor3 = on and ACCENT or Color3.fromRGB(70, 70, 90)})
+COMPAT.tween(knob, 0.15, {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)})
+COMPAT.tween(lbl, 0.15, {TextColor3 = on and Color3.fromRGB(196, 184, 255) or TEXT})
 if not silent then callback(on) end
 end
 row.Activated:Connect(function() set(not on) end)
@@ -1083,12 +1093,12 @@ if default then set(true) end
 REG.toggles[text] = {set = set, get = function() return on end}
 return set
 end
-local function addSlider(page, text, min, max, default, callback)
+COMPAT.addSlider = function(page, text, min, max, default, callback)
 local row = Instance.new("Frame")
 row.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 58 or 50)
 row.BackgroundColor3 = ITEM
 row.Parent = page
-corner(row, 8)
+COMPAT.corner(row, 8)
 local lbl = Instance.new("TextLabel")
 lbl.Size = UDim2.new(1, -70, 0, 24)
 lbl.Position = UDim2.new(0, 12, 0, 2)
@@ -1115,12 +1125,12 @@ bar.Position = UDim2.new(0, 12, 0, TOUCH_DEVICE and 40 or 34)
 bar.Active = true
 bar.BackgroundColor3 = Color3.fromRGB(65, 65, 85)
 bar.Parent = row
-corner(bar, 3)
+COMPAT.corner(bar, 3)
 local fill = Instance.new("Frame")
 fill.BackgroundColor3 = ACCENT
 fill.Size = UDim2.new(0, 0, 1, 0)
 fill.Parent = bar
-corner(fill, 3)
+COMPAT.corner(fill, 3)
 local current = default
 local knob = Instance.new("Frame")
 knob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1129,7 +1139,7 @@ knob.BackgroundColor3 = Color3.new(1, 1, 1)
 knob.BorderSizePixel = 0
 knob.ZIndex = 2
 knob.Parent = bar
-corner(knob, 6)
+COMPAT.corner(knob, 6)
 local function setValue(v)
 v = math.clamp(math.floor(v + 0.5), min, max)
 val.Text = tostring(v)
@@ -1152,17 +1162,17 @@ or i.UserInputType == Enum.UserInputType.Touch then
 dragging = true; fromInput(i.Position.X)
 end
 end)
-keepConnection(UserInputService.InputChanged:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputChanged:Connect(function(i)
 if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement
 or i.UserInputType == Enum.UserInputType.Touch) then fromInput(i.Position.X) end
 end))
-keepConnection(UserInputService.InputEnded:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputEnded:Connect(function(i)
 if i.UserInputType == Enum.UserInputType.MouseButton1
 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
 return setValue
 end
-local function addButton(page, text, callback, color)
+COMPAT.addButton = function(page, text, callback, color)
 local b = Instance.new("TextButton")
 b.Size = UDim2.new(1, 0, 0, TOUCH_DEVICE and 44 or 34)
 b.BackgroundColor3 = color or ITEM
@@ -1172,35 +1182,37 @@ b.TextColor3 = TEXT
 b.Text = tr(text)
 b.AutoButtonColor = true
 b.Parent = page
-corner(b, 9)
+COMPAT.corner(b, 9)
 local buttonStroke = Instance.new("UIStroke")
 buttonStroke.Color = color or Color3.fromRGB(105, 94, 151)
 buttonStroke.Thickness = 1
 buttonStroke.Transparency = 0.76
 buttonStroke.Parent = b
-b.MouseEnter:Connect(function() if not TOUCH_DEVICE then tween(buttonStroke, 0.12, {Transparency = 0.3}) end end)
-b.MouseLeave:Connect(function() tween(buttonStroke, 0.12, {Transparency = 0.76}) end)
+b.MouseEnter:Connect(function() if not TOUCH_DEVICE then COMPAT.tween(buttonStroke, 0.12, {Transparency = 0.3}) end end)
+b.MouseLeave:Connect(function() COMPAT.tween(buttonStroke, 0.12, {Transparency = 0.76}) end)
 local pressScale = Instance.new("UIScale")
 pressScale.Parent = b
-b.MouseButton1Down:Connect(function() tween(pressScale, 0.08, {Scale = 0.96}) end)
-b.MouseButton1Up:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
-b.MouseLeave:Connect(function() tween(pressScale, 0.12, {Scale = 1}) end)
+b.MouseButton1Down:Connect(function() COMPAT.tween(pressScale, 0.08, {Scale = 0.96}) end)
+b.MouseButton1Up:Connect(function() COMPAT.tween(pressScale, 0.12, {Scale = 1}) end)
+b.MouseLeave:Connect(function() COMPAT.tween(pressScale, 0.12, {Scale = 1}) end)
 b.Activated:Connect(function() callback(b) end)
 return b
 end
 local function killAuraTick()
-local myHRP, hum = getHRP(), getHum()
+local myHRP, hum = COMPAT.getHRP(), COMPAT.getHum()
 if not myHRP or not hum then return end
-local knife = lp.Character:FindFirstChild("Knife")
+local character = lp.Character
+local knife = character and character:FindFirstChild("Knife")
 if not knife then
-local bpKnife = lp.Backpack:FindFirstChild("Knife")
-if bpKnife then hum:EquipTool(bpKnife); knife = bpKnife end
+local backpack = lp:FindFirstChildOfClass("Backpack") or lp:FindFirstChild("Backpack")
+local bpKnife = backpack and backpack:FindFirstChild("Knife")
+if bpKnife then pcall(function() hum:EquipTool(bpKnife) end); knife = bpKnife end
 end
 if not knife then return end
 for _, p in ipairs(Players:GetPlayers()) do
-local h, t = getHum(p), getHRP(p)
+local h, t = COMPAT.getHum(p), COMPAT.getHRP(p)
 if p ~= lp and h and t and h.Health > 0
-and (not state.killAuraOnlyMurderer or roleOf(p) == "Murderer")
+and (not state.killAuraOnlyMurderer or COMPAT.roleOf(p) == "Murderer")
 and (t.Position - myHRP.Position).Magnitude <= cfg.killRange then
 knife:Activate()
 local handle = knife:FindFirstChild("Handle")
@@ -1212,26 +1224,26 @@ end
 end
 end
 local function autoGunTick()
-local myHRP = getHRP()
+local myHRP = COMPAT.getHRP()
 local drop = workspace:FindFirstChild("GunDrop", true)
 if not (myHRP and drop and drop:IsA("BasePart")) then return end
 if COMPAT.firetouchinterest then
 COMPAT.firetouchinterest(myHRP, drop, 0)
 COMPAT.firetouchinterest(myHRP, drop, 1)
-elseif not COMPAT.gunBusy and not findTool(lp, "Gun") then
+elseif not COMPAT.gunBusy and not COMPAT.findTool(lp, "Gun") then
 COMPAT.gunBusy = true
 task.spawn(function()
 local back = myHRP.CFrame
 myHRP.CFrame = drop.CFrame
 task.wait(0.25)
-local h = getHRP()
+local h = COMPAT.getHRP()
 if h then h.CFrame = back end
 task.wait(1.5)
 COMPAT.gunBusy = false
 end)
 end
 end
-local function setNoclip(v)
+COMPAT.setNoclip = function(v)
 state.noclip = v
 if conns.noclip then conns.noclip:Disconnect(); conns.noclip = nil end
 if v then
@@ -1244,17 +1256,17 @@ end
 end)
 end
 end
-local function cleanFly()
+COMPAT.cleanFly = function()
 for _, o in ipairs(flyObjs) do if o.Parent then o:Destroy() end end
 flyObjs = {}
 if conns.fly then conns.fly:Disconnect(); conns.fly = nil end
-local hum = getHum()
+local hum = COMPAT.getHum()
 if hum then hum.PlatformStand = false end
 end
-local function setFly(v)
+COMPAT.setFly = function(v)
 state.fly = v
-cleanFly()
-local myHRP = getHRP()
+COMPAT.cleanFly()
+local myHRP = COMPAT.getHRP()
 if not v or not myHRP then return end
 local bv = Instance.new("BodyVelocity")
 bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
@@ -1266,7 +1278,8 @@ bg.D = 100
 bg.Parent = myHRP
 flyObjs = {bv, bg}
 conns.fly = RunService.RenderStepped:Connect(function()
-local cam, hum = workspace.CurrentCamera, getHum()
+local cam, hum = workspace.CurrentCamera, COMPAT.getHum()
+if not cam or not myHRP or not myHRP.Parent then return end
 if hum then hum.PlatformStand = not TOUCH_DEVICE end
 local K, d = Enum.KeyCode, Vector3.zero
 if UserInputService:IsKeyDown(K.W) then d += cam.CFrame.LookVector end
@@ -1286,7 +1299,7 @@ end)
 end
 conns.jumpReq = UserInputService.JumpRequest:Connect(function()
 if state.infJump then
-local hum = getHum()
+local hum = COMPAT.getHum()
 if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
 end
 end)
@@ -1315,7 +1328,7 @@ for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp then
 local char = p.Character
 local head = char and char:FindFirstChild("Head")
-local hum = getHum(p)
+local hum = COMPAT.getHum(p)
 if state.esp and char and head and hum and hum.Health > 0 then
 local o = espObjs[p]
 if not o or o.char ~= char then
@@ -1344,7 +1357,7 @@ l.Parent = bb
 o.hl, o.bb, o.label = hl, bb, l
 espObjs[p] = o
 end
-local role = roleOf(p)
+local role = COMPAT.roleOf(p)
 local col = ROLE_COLORS[role]
 o.hl.Enabled = state.espHighlight
 o.hl.FillColor, o.hl.OutlineColor = col, col
@@ -1374,7 +1387,7 @@ elseif g then
 g:Destroy()
 end
 end
-keepConnection(Players.PlayerRemoving:Connect(clearESP))
+COMPAT.keepConnection(Players.PlayerRemoving:Connect(clearESP))
 local function flingPlayer(target, duration)
 if not target or target == lp or not target.Parent then return false, "invalid target" end
 if hubClosed then return false, "hub closed" end
@@ -1433,11 +1446,11 @@ myHum.AutoRotate = oldAutoRotate
 if not oldPlatformStand then myHum:ChangeState(Enum.HumanoidStateType.GettingUp) end
 end)
 end
-if oldNoclip and not hubClosed then pcall(setNoclip, true) end
+if oldNoclip and not hubClosed then pcall(COMPAT.setNoclip, true) end
 end
 activeFlingStop = stopFunction
 local setupOk, setupErr = pcall(function()
-if oldNoclip then setNoclip(false) end
+if oldNoclip then COMPAT.setNoclip(false) end
 for _, part in ipairs(character:GetDescendants()) do
 if part:IsA("BasePart") then
 partStates[part] = {canCollide = part.CanCollide, physical = part.CustomPhysicalProperties}
@@ -1521,12 +1534,12 @@ end)
 return true
 end
 FEATURE.closestPlayer = function()
-local root = getHRP()
+local root = COMPAT.getHRP()
 if not root then return nil end
 local best, bestDistance
 for _, player in ipairs(Players:GetPlayers()) do
 if player ~= lp then
-local targetRoot, hum = getHRP(player), getHum(player)
+local targetRoot, hum = COMPAT.getHRP(player), COMPAT.getHum(player)
 if targetRoot and hum and hum.Health > 0 then
 local distance = (targetRoot.Position - root.Position).Magnitude
 if not bestDistance or distance < bestDistance then best, bestDistance = player, distance end
@@ -1539,7 +1552,7 @@ FEATURE.healthTarget = function(lowest)
 local best, bestHealth
 for _, player in ipairs(Players:GetPlayers()) do
 if player ~= lp then
-local hum, root = getHum(player), getHRP(player)
+local hum, root = COMPAT.getHum(player), COMPAT.getHRP(player)
 if hum and root and hum.Health > 0 then
 if bestHealth == nil or (lowest and hum.Health < bestHealth) or (not lowest and hum.Health > bestHealth) then
 best, bestHealth = player, hum.Health
@@ -1554,15 +1567,18 @@ local c, bp = lp.Character, lp:FindFirstChild("Backpack")
 return (c and c:FindFirstChild("Gun")) or (bp and bp:FindFirstChild("Gun"))
 end
 local function getTarget()
-local center = Camera.ViewportSize / 2
+local camera = workspace.CurrentCamera or Camera
+if not camera then return nil end
+Camera = camera
+local center = camera.ViewportSize / 2
 local best, bestDist
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp then
-local hum = getHum(p)
+local hum = COMPAT.getHum(p)
 local head = p.Character and p.Character:FindFirstChild("Head")
 if hum and head and hum.Health > 0
-and (not state.aimKillerOnly or roleOf(p) == "Murderer") then
-local sp, onScreen = Camera:WorldToViewportPoint(head.Position)
+and (not state.aimKillerOnly or COMPAT.roleOf(p) == "Murderer") then
+local sp, onScreen = camera:WorldToViewportPoint(head.Position)
 if onScreen then
 local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
 if d <= cfg.fov and (not bestDist or d < bestDist) then
@@ -1575,7 +1591,10 @@ end
 return best
 end
 local function aimPoint(p)
-local head, hrp = p.Character.Head, getHRP(p)
+local character = p and p.Character
+local head = character and character:FindFirstChild("Head")
+if not head then return nil end
+local hrp = COMPAT.getHRP(p)
 local vel = hrp and hrp.AssemblyLinearVelocity or Vector3.zero
 return head.Position + vel * (cfg.predict / 100)
 end
@@ -1598,7 +1617,7 @@ end
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 params.FilterDescendantsInstances = ignore
-local myHRP = getHRP()
+local myHRP = COMPAT.getHRP()
 for _ = 1, 8 do
 local hit = workspace:Raycast(origin, targetPos - origin, params)
 if not hit then break end
@@ -1621,7 +1640,6 @@ part.CanCollide, part.CanQuery = false, false
 end
 end
 end
-local setStatus
 local function shootRemote(pos)
 local c = lp.Character
 local gun = c and c:FindFirstChild("Gun")
@@ -1659,18 +1677,18 @@ local gun = myGun()
 local target = (gun or state.wallbang) and getTarget() or nil
 if target and gun then
 local pos = aimPoint(target)
-if state.aim and holding then
+if pos and state.aim and holding then
 local goal = CFrame.new(Camera.CFrame.Position, pos)
 Camera.CFrame = Camera.CFrame:Lerp(goal, math.clamp(cfg.smooth / 100, 0.01, 1))
 end
-if state.autoShoot and os.clock() - lastShot >= cfg.shootDelay then
-local hum = getHum()
+if pos and state.autoShoot and os.clock() - lastShot >= cfg.shootDelay then
+local hum = COMPAT.getHum()
 if hum and gun.Parent ~= lp.Character then hum:EquipTool(gun) end
 if gun.Parent == lp.Character
 and (state.wallbang or hasLineOfSight(pos)) then
 lastShot = os.clock()
 if not shootRemote(pos) then
-setStatus("✖ Не нашёл remote выстрела — включи шпион (Misc)", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Не нашёл remote выстрела — включи шпион (Misc)", Color3.fromRGB(228, 96, 106))
 end
 end
 end
@@ -1700,7 +1718,7 @@ if not state.coinESP then
 if next(coinESPObjects) then FEATURE.clearCoinESP() end
 return
 end
-local root = getHRP()
+local root = COMPAT.getHRP()
 local origin = root and root.Position or (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position) or Vector3.zero
 local seen = {}
 for _, container in ipairs(findCoinContainers()) do
@@ -1740,7 +1758,7 @@ label.TextColor3 = Color3.fromRGB(255, 225, 125)
 label.TextStrokeTransparency = 0.65
 label.Text = "COIN_SERVER"
 label.Parent = billboard
-corner(label, 6)
+COMPAT.corner(label, 6)
 objects = {highlight = highlight, billboard = billboard, label = label}
 coinESPObjects[coin] = objects
 end
@@ -1878,7 +1896,7 @@ local combatAfterFarm = false
 local diedThisRound = false
 local function enableFarmNoclip()
 if not state.noclip then
-setNoclip(true)
+COMPAT.setNoclip(true)
 farmEnabledNoclip = true
 end
 end
@@ -1916,15 +1934,15 @@ enableFarmNoclip()
 hum.PlatformStand = true
 local gun = tryPickupGun(hrp, hum)
 if not gun then
-setStatus("Фарм завершён: жду выпавший пистолет", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм завершён: жду выпавший пистолет", Color3.fromRGB(232, 176, 78))
 task.wait(0.2)
 return
 end
-local murderer = findByRole("Murderer")
-local targetRoot = murderer and getHRP(murderer)
+local murderer = COMPAT.findByRole("Murderer")
+local targetRoot = murderer and COMPAT.getHRP(murderer)
 local head = murderer and murderer.Character and murderer.Character:FindFirstChild("Head")
 if not murderer or not targetRoot or not head then
-setStatus("Пистолет получен: ищу убийцу", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Пистолет получен: ищу убийцу", Color3.fromRGB(232, 176, 78))
 task.wait(0.15)
 return
 end
@@ -1935,24 +1953,24 @@ local approach = targetRoot.Position - targetRoot.CFrame.LookVector * 7
 travelFarmTarget(hrp, hum, approach, targetRoot.Position,
 math.max(cfg.farmSpeed * 2, 90), thisRun, FARM_ROTATION)
 end
-targetRoot = getHRP(murderer)
+targetRoot = COMPAT.getHRP(murderer)
 head = murderer.Character and murderer.Character:FindFirstChild("Head")
 if targetRoot and head and gun.Parent == lp.Character
 and os.clock() - lastRoleAction >= math.max(cfg.shootDelay, 0.25) then
 lastRoleAction = os.clock()
 local predicted = head.Position + targetRoot.AssemblyLinearVelocity * (cfg.predict / 100)
 if shootRemote(predicted) then
-setStatus("Пистолет: лечу к убийце и стреляю", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Пистолет: лечу к убийце и стреляю", Color3.fromRGB(74, 200, 140))
 else
-setStatus("Пистолет: не найден remote выстрела", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("Пистолет: не найден remote выстрела", Color3.fromRGB(228, 96, 106))
 end
 end
 task.wait(0.05)
 end
 local function murdererKillAura(hrp, hum)
-local knife = findTool(lp, "Knife")
+local knife = COMPAT.findTool(lp, "Knife")
 if not knife then
-setStatus("Убийца: ожидаю нож", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Убийца: ожидаю нож", Color3.fromRGB(232, 176, 78))
 task.wait(0.15)
 return
 end
@@ -1962,7 +1980,7 @@ if knife.Parent ~= lp.Character then pcall(function() hum:EquipTool(knife) end) 
 local nearest, nearestDistance
 for _, player in ipairs(Players:GetPlayers()) do
 if player ~= lp then
-local targetHum, targetRoot = getHum(player), getHRP(player)
+local targetHum, targetRoot = COMPAT.getHum(player), COMPAT.getHRP(player)
 if targetHum and targetRoot and targetHum.Health > 0 then
 local distance = (targetRoot.Position - hrp.Position).Magnitude
 if not nearestDistance or distance < nearestDistance then
@@ -1972,7 +1990,7 @@ end
 end
 end
 if nearest and nearestDistance > 6 then
-local targetRoot = getHRP(nearest)
+local targetRoot = COMPAT.getHRP(nearest)
 if targetRoot then
 local approach = targetRoot.Position - targetRoot.CFrame.LookVector * 3
 travelFarmTarget(hrp, hum, approach, targetRoot.Position,
@@ -1982,20 +2000,20 @@ end
 if state.farm and farmRunId == thisRun and knife.Parent == lp.Character then
 killAuraTick()
 if nearest then
-setStatus("Убийца: Kill Aura · " .. nearest.Name, Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Убийца: Kill Aura · " .. nearest.Name, Color3.fromRGB(74, 200, 140))
 else
-setStatus("Убийца: живых целей не найдено", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Убийца: живых целей не найдено", Color3.fromRGB(74, 200, 140))
 end
 end
 task.wait(0.06)
 end
 while state.farm and farmRunId == thisRun and not hubClosed do
-local hrp, hum = getHRP(), getHum()
+local hrp, hum = COMPAT.getHRP(), COMPAT.getHum()
 if not hrp or not hum or hum.Health <= 0 then
-setStatus("Фарм: персонаж загружается — жду", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: персонаж загружается — жду", Color3.fromRGB(232, 176, 78))
 task.wait(0.15)
 else
-local myRole = roleOf(lp)
+local myRole = COMPAT.roleOf(lp)
 if myRole == "Murderer" then
 murdererKillAura(hrp, hum)
 else
@@ -2006,26 +2024,26 @@ sawCoinsThisRound = false
 noCoinsSince = nil
 combatAfterFarm = false
 diedThisRound = false
-setStatus("Фарм: нет активной карты — жду раунд", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: нет активной карты — жду раунд", Color3.fromRGB(232, 176, 78))
 task.wait(0.2)
 else
 local bagFull, bagCurrent, bagMaximum = isCoinBagFull()
 if totalCoins > 0 then sawCoinsThisRound = true end
 if not combatAfterFarm and bagFull then
 combatAfterFarm = true
-setStatus("Монеты собраны: сумка полная — перехожу за пистолетом", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Монеты собраны: сумка полная — перехожу за пистолетом", Color3.fromRGB(232, 176, 78))
 end
 if not combatAfterFarm and coin and container then
 noCoinsSince = nil
 enableFarmNoclip()
 hum.PlatformStand = true
-local approachPosition = coin.Position + getFarmOffset()
-setStatus("Фарм: подлетаю к Coin_Server · найдено " .. totalCoins .. " · X=90° · " .. farmOffsetMode, Color3.fromRGB(74, 200, 140))
+local approachPosition = coin.Position + COMPAT.getFarmOffset()
+COMPAT.setStatus("Фарм: подлетаю к Coin_Server · найдено " .. totalCoins .. " · X=90° · " .. farmOffsetMode, Color3.fromRGB(74, 200, 140))
 local arrived = travelFarmTarget(hrp, hum, approachPosition, nil,
 math.max(cfg.farmSpeed, 1), thisRun, FARM_ROTATION)
 if arrived and state.farm and farmRunId == thisRun and coin.Parent
 and container.Parent and coin:IsDescendantOf(container) then
-hrp.CFrame = CFrame.new(coin.Position + getFarmOffset()) * FARM_ROTATION
+hrp.CFrame = CFrame.new(coin.Position + COMPAT.getFarmOffset()) * FARM_ROTATION
 hrp.AssemblyLinearVelocity = Vector3.zero
 RunService.Heartbeat:Wait()
 RunService.Heartbeat:Wait()
@@ -2037,7 +2055,7 @@ collected = true
 break
 end
 if hrp.Parent then
-hrp.CFrame = CFrame.new(coin.Position + getFarmOffset()) * FARM_ROTATION
+hrp.CFrame = CFrame.new(coin.Position + COMPAT.getFarmOffset()) * FARM_ROTATION
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
 touchCoinParts(coin)
@@ -2051,12 +2069,12 @@ end
 if collected then
 ignoredUntil[coin] = os.clock() + 30
 failedAttempts[coin] = nil
-setStatus("Фарм: монета подобрана ✓ · осталось " .. math.max(totalCoins - 1, 0), Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Фарм: монета подобрана ✓ · осталось " .. math.max(totalCoins - 1, 0), Color3.fromRGB(74, 200, 140))
 else
 failedAttempts[coin] = (failedAttempts[coin] or 0) + 1
 local failures = failedAttempts[coin]
 ignoredUntil[coin] = os.clock() + (failures >= 2 and 20 or 3)
-setStatus("Фарм: монета не сработала — пропускаю (попытка " .. failures .. ")", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: монета не сработала — пропускаю (попытка " .. failures .. ")", Color3.fromRGB(232, 176, 78))
 end
 elseif coin and coin.Parent then
 ignoredUntil[coin] = os.clock() + 2
@@ -2066,25 +2084,25 @@ if availableCoins == 0 then
 noCoinsSince = noCoinsSince or os.clock()
 if os.clock() - noCoinsSince >= 1.5 then
 combatAfterFarm = true
-setStatus("Монеты закончились — беру пистолет и лечу к убийце", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Монеты закончились — беру пистолет и лечу к убийце", Color3.fromRGB(232, 176, 78))
 else
-setStatus("Фарм: проверяю, остались ли монеты", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: проверяю, остались ли монеты", Color3.fromRGB(232, 176, 78))
 task.wait(0.1)
 end
 else
 noCoinsSince = nil
-setStatus("Фарм: ищу доступную монету", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: ищу доступную монету", Color3.fromRGB(232, 176, 78))
 task.wait(0.1)
 end
 elseif not combatAfterFarm then
-setStatus("Фарм: жду появления Coin_Server на карте", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Фарм: жду появления Coin_Server на карте", Color3.fromRGB(232, 176, 78))
 task.wait(0.15)
 end
 if combatAfterFarm and state.farm and farmRunId == thisRun then
 if cfg.autoDie then
 if not diedThisRound then
 diedThisRound = true
-setStatus("Авто-смерть: умираю (больше не собрать монеты)", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("Авто-смерть: умираю (больше не собрать монеты)", Color3.fromRGB(228, 96, 106))
 hum.PlatformStand = false
 pcall(function() hum.Health = 0 end)
 pcall(function()
@@ -2092,7 +2110,7 @@ if lp.Character then lp.Character:BreakJoints() end
 end)
 task.wait(0.3)
 else
-setStatus("Авто-смерть: жду следующий раунд", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Авто-смерть: жду следующий раунд", Color3.fromRGB(232, 176, 78))
 task.wait(0.3)
 end
 else
@@ -2103,13 +2121,13 @@ end
 end
 end
 end
-local currentHum = getHum()
+local currentHum = COMPAT.getHum()
 if currentHum then currentHum.PlatformStand = state.fly end
-if farmEnabledNoclip and not originallyNoclipped and state.noclip then setNoclip(false) end
+if farmEnabledNoclip and not originallyNoclipped and state.noclip then COMPAT.setNoclip(false) end
 end)
 end
-local function speedGlitchTick()
-local hum, hrp = getHum(), getHRP()
+COMPAT.speedGlitchTick = function()
+local hum, hrp = COMPAT.getHum(), COMPAT.getHRP()
 if not hum or not hrp or hum.Health <= 0 then return end
 local dir = hum.MoveDirection
 if dir.Magnitude == 0 then return end
@@ -2121,16 +2139,16 @@ local horiz = Vector3.new(v.X, 0, v.Z):Lerp(dir.Unit * cfg.sgSpeed, 0.25)
 hrp.AssemblyLinearVelocity = Vector3.new(horiz.X, v.Y, horiz.Z)
 end
 local animTrack
-local function stopAnim()
+COMPAT.stopAnim = function()
 if animTrack then
 pcall(function() animTrack:Stop(); animTrack:Destroy() end)
 animTrack = nil
 end
 end
-local function playAnim(id)
-local hum = getHum()
+COMPAT.playAnim = function(id)
+local hum = COMPAT.getHum()
 if not hum or not id then return end
-stopAnim()
+COMPAT.stopAnim()
 local animator = hum:FindFirstChildOfClass("Animator")
 if not animator then
 animator = Instance.new("Animator")
@@ -2140,7 +2158,7 @@ local a = Instance.new("Animation")
 a.AnimationId = "rbxassetid://" .. tostring(id)
 local ok, track = pcall(function() return animator:LoadAnimation(a) end)
 if not ok or not track then
-setStatus("✖ Анимация не загрузилась", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Анимация не загрузилась", Color3.fromRGB(228, 96, 106))
 return
 end
 track.Priority = Enum.AnimationPriority.Action
@@ -2148,7 +2166,7 @@ track.Looped = true
 track:Play()
 track:AdjustSpeed(cfg.animSpeed / 10)
 animTrack = track
-setStatus("▶ Анимация " .. tostring(id), Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("▶ Анимация " .. tostring(id), Color3.fromRGB(74, 200, 140))
 end
 local EMOTES = {
 {"Танец 1",  507771019, 182435998},
@@ -2160,14 +2178,14 @@ local EMOTES = {
 {"Смех",     507770818, 129423131},
 }
 local function isR15()
-local h = getHum()
+local h = COMPAT.getHum()
 return h ~= nil and h.RigType == Enum.HumanoidRigType.R15
 end
-local function grabGunOnce()
-local hrp = getHRP()
+COMPAT.grabGunOnce = function()
+local hrp = COMPAT.getHRP()
 local drop = workspace:FindFirstChild("GunDrop", true)
 if not hrp or not drop or not drop:IsA("BasePart") then
-setStatus("✖ Пистолет не выпал (шериф ещё жив)", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Пистолет не выпал (шериф ещё жив)", Color3.fromRGB(232, 176, 78))
 return
 end
 local back = hrp.CFrame
@@ -2176,43 +2194,43 @@ COMPAT.firetouchinterest(hrp, drop, 0)
 COMPAT.firetouchinterest(hrp, drop, 1)
 end
 task.wait(0.2)
-if not findTool(lp, "Gun") then
+if not COMPAT.findTool(lp, "Gun") then
 hrp.CFrame = drop.CFrame
 task.wait(0.3)
-local h2 = getHRP()
+local h2 = COMPAT.getHRP()
 if h2 then h2.CFrame = back end
 end
-if findTool(lp, "Gun") then
-setStatus("✔ Пистолет подобран", Color3.fromRGB(74, 200, 140))
+if COMPAT.findTool(lp, "Gun") then
+COMPAT.setStatus("✔ Пистолет подобран", Color3.fromRGB(74, 200, 140))
 else
-setStatus("✖ Не получилось подобрать", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Не получилось подобрать", Color3.fromRGB(228, 96, 106))
 end
 end
-local function shootMurderer()
-local murderer = findByRole("Murderer")
+COMPAT.shootMurderer = function()
+local murderer = COMPAT.findByRole("Murderer")
 if not murderer then
-setStatus("✖ Убийца не найден (виден только с ножом в руках)", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Убийца не найден (виден только с ножом в руках)", Color3.fromRGB(232, 176, 78))
 return
 end
 local gun = myGun()
 if not gun then
-setStatus("✖ У тебя нет пистолета", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ У тебя нет пистолета", Color3.fromRGB(232, 176, 78))
 return
 end
-local hum = getHum()
+local hum = COMPAT.getHum()
 if hum and gun.Parent ~= lp.Character then
 hum:EquipTool(gun)
 task.wait(0.2)
 end
 local head = murderer.Character and murderer.Character:FindFirstChild("Head")
-local hrp = getHRP(murderer)
+local hrp = COMPAT.getHRP(murderer)
 if not head then return end
 local vel = hrp and hrp.AssemblyLinearVelocity or Vector3.zero
 local pos = head.Position + vel * (cfg.predict / 100)
 if shootRemote(pos) then
-setStatus("🎯 Выстрел в " .. murderer.Name, Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("🎯 Выстрел в " .. murderer.Name, Color3.fromRGB(74, 200, 140))
 else
-setStatus("✖ Не нашёл remote выстрела — включи шпион (Misc)", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Не нашёл remote выстрела — включи шпион (Misc)", Color3.fromRGB(228, 96, 106))
 end
 end
 local PAGE = {}
@@ -2221,7 +2239,7 @@ PAGE.farm   = createTab("Farm",     "💰")
 PAGE.anim   = createTab("Anim",     "🎭")
 PAGE.troll  = createTab("Троллинг", "🤡")
 local function resetTroll()
-local hum = getHum()
+local hum = COMPAT.getHum()
 if not hum then return end
 hum.WalkSpeed = 16
 local animator = hum:FindFirstChildOfClass("Animator")
@@ -2230,7 +2248,7 @@ for _, t in ipairs(animator:GetPlayingAnimationTracks()) do t:AdjustSpeed(1) end
 end
 end
 local function trollTick()
-local hum = getHum()
+local hum = COMPAT.getHum()
 if not hum then return end
 hum.WalkSpeed = cfg.trollSpeed
 local animator = hum:FindFirstChildOfClass("Animator")
@@ -2254,7 +2272,7 @@ if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
 end
 end
 end
-local hrp = getHRP()
+local hrp = COMPAT.getHRP()
 if not hrp then return end
 local own = state.fly or state.troll or state.speedGlitch or state.farm or flinging or state.touchFling
 local vel, spin = hrp.AssemblyLinearVelocity, hrp.AssemblyAngularVelocity
@@ -2274,7 +2292,7 @@ state.antiKick = v
 if not v then return end
 if not (COMPAT.hookmetamethod and COMPAT.getnamecallmethod) then
 state.antiKick = false
-setStatus("✖ Executor не поддерживает hookmetamethod", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Executor не поддерживает hookmetamethod", Color3.fromRGB(228, 96, 106))
 return
 end
 if kickHooked then return end
@@ -2289,7 +2307,7 @@ end)
 end)
 if not ok or type(result) ~= "function" then
 state.antiKick = false
-setStatus("✖ Не удалось установить anti-kick hook", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Не удалось установить anti-kick hook", Color3.fromRGB(228, 96, 106))
 return
 end
 old, kickHooked = result, true
@@ -2313,7 +2331,7 @@ if not v then return end
 task.spawn(function()
 while state.touchFling and touchFlingRun == thisRun and not hubClosed do
 RunService.Heartbeat:Wait()
-local hrp = getHRP()
+local hrp = COMPAT.getHRP()
 if hrp then
 local vel = hrp.AssemblyLinearVelocity
 hrp.AssemblyLinearVelocity = vel * 1e4 + Vector3.new(0, 1e4, 0)
@@ -2366,7 +2384,7 @@ if not (COMPAT.firesignal or COMPAT.getconnections) then
 state.autoVote = false
 local r = REG.toggles["Авто-голосование"]
 if r then r.set(false, true) end
-setStatus("✖ Авто-голосование: нет firesignal / getconnections в " .. COMPAT.executorName,
+COMPAT.setStatus("✖ Авто-голосование: нет firesignal / getconnections в " .. COMPAT.executorName,
 Color3.fromRGB(228, 96, 106))
 return
 end
@@ -2387,7 +2405,7 @@ if #found > 0 then
 local btn = cfg.voteRandom and found[math.random(#found)] or found[1]
 voteClicked[btn] = os.clock()
 if pressButton(btn) then
-setStatus("🗳 Голос: " .. btn.Name, Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("🗳 Голос: " .. btn.Name, Color3.fromRGB(74, 200, 140))
 end
 end
 task.wait(1.5)
@@ -2409,12 +2427,12 @@ if not state.roleTracers then
 if next(roleTracerObjects) then FEATURE.clearRoleTracers() end
 return
 end
-local myRoot = getHRP()
+local myRoot = COMPAT.getHRP()
 if not myRoot then FEATURE.clearRoleTracers(); return end
 local seen = {}
 for _, player in ipairs(Players:GetPlayers()) do
 if player ~= lp then
-local targetRoot, hum = getHRP(player), getHum(player)
+local targetRoot, hum = COMPAT.getHRP(player), COMPAT.getHum(player)
 if targetRoot and hum and hum.Health > 0 then
 seen[player] = true
 local objects = roleTracerObjects[player]
@@ -2441,7 +2459,7 @@ beam.Parent = espFolder
 objects = {root = targetRoot, localRoot = myRoot, items = {a0, a1, beam}, beam = beam}
 roleTracerObjects[player] = objects
 end
-local col = ROLE_COLORS[roleOf(player)] or Color3.new(1, 1, 1)
+local col = ROLE_COLORS[COMPAT.roleOf(player)] or Color3.new(1, 1, 1)
 objects.beam.Color = ColorSequence.new(col)
 end
 end
@@ -2480,7 +2498,7 @@ aimCircle.Position = UDim2.fromOffset(vp.X * 0.5, vp.Y * 0.5)
 end
 FEATURE.setFreezePosition = function(value)
 state.freezePosition = value
-local root = getHRP()
+local root = COMPAT.getHRP()
 if root then
 if value then
 if root:GetAttribute("MM2HubWasAnchored") == nil then root:SetAttribute("MM2HubWasAnchored", root.Anchored) end
@@ -2534,14 +2552,14 @@ REG.statusPill.BackgroundColor3 = Color3.fromRGB(31, 29, 45)
 REG.statusPill.BackgroundTransparency = 0.12
 REG.statusPill.BorderSizePixel = 0
 REG.statusPill.Parent = win
-corner(REG.statusPill, 8)
+COMPAT.corner(REG.statusPill, 8)
 REG.statusDot = Instance.new("Frame")
 REG.statusDot.Size = UDim2.fromOffset(6, 6)
 REG.statusDot.Position = UDim2.new(0, 8, 0.5, -3)
 REG.statusDot.BackgroundColor3 = Color3.fromRGB(93, 220, 159)
 REG.statusDot.BorderSizePixel = 0
 REG.statusDot.Parent = REG.statusPill
-corner(REG.statusDot, 3)
+COMPAT.corner(REG.statusDot, 3)
 REG.statusPill.ZIndex = 3
 local statusLbl = Instance.new("TextLabel")
 statusLbl.Size = UDim2.new(1, -24, 1, 0)
@@ -2554,34 +2572,34 @@ statusLbl.TextXAlignment = Enum.TextXAlignment.Left
 statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
 statusLbl.Text = tr("Готово")
 statusLbl.Parent = REG.statusPill
-function setStatus(t, c)
+COMPAT.setStatus = function(t, c)
 if hubClosed then return end
 statusLbl.Text = tr(t)
 statusLbl.TextColor3 = c or DIM
 REG.statusDot.BackgroundColor3 = c or Color3.fromRGB(93, 220, 159)
 end
-addSection(PAGE.combat, "Убийца")
-addToggle(PAGE.combat, "Kill Aura (нужен нож)", false, function(v) state.killAura = v end)
-addSlider(PAGE.combat, "Радиус Kill Aura", 5, 500, cfg.killRange, function(v) cfg.killRange = v end)
-addSection(PAGE.combat, "Шериф")
-addToggle(PAGE.combat, "Авто подбор пистолета", false, function(v) state.autoGun = v end)
-addSection(PAGE.combat, "Аим и стрельба")
-addToggle(PAGE.combat, "Аимбот (камера → цель)", false, function(v) state.aim = v end)
-addToggle(PAGE.combat, "Аим только по ПКМ",      false, function(v) state.aimHold = v end)
-addToggle(PAGE.combat, "Цель: только убийца",    true,  function(v) state.aimKillerOnly = v end)
-addToggle(PAGE.combat, "Авто-выстрел",           false, function(v) state.autoShoot = v end)
-addToggle(PAGE.combat, "Выстрел сквозь стены",   false, function(v)
+COMPAT.addSection(PAGE.combat, "Убийца")
+COMPAT.addToggle(PAGE.combat, "Kill Aura (нужен нож)", false, function(v) state.killAura = v end)
+COMPAT.addSlider(PAGE.combat, "Радиус Kill Aura", 5, 500, cfg.killRange, function(v) cfg.killRange = v end)
+COMPAT.addSection(PAGE.combat, "Шериф")
+COMPAT.addToggle(PAGE.combat, "Авто подбор пистолета", false, function(v) state.autoGun = v end)
+COMPAT.addSection(PAGE.combat, "Аим и стрельба")
+COMPAT.addToggle(PAGE.combat, "Аимбот (камера → цель)", false, function(v) state.aim = v end)
+COMPAT.addToggle(PAGE.combat, "Аим только по ПКМ",      false, function(v) state.aimHold = v end)
+COMPAT.addToggle(PAGE.combat, "Цель: только убийца",    true,  function(v) state.aimKillerOnly = v end)
+COMPAT.addToggle(PAGE.combat, "Авто-выстрел",           false, function(v) state.autoShoot = v end)
+COMPAT.addToggle(PAGE.combat, "Выстрел сквозь стены",   false, function(v)
 state.wallbang = v
 if not v then restoreWalls(true) end
 end)
-addSlider(PAGE.combat, "FOV захвата (px)",    50, 600, cfg.fov,     function(v) cfg.fov = v end)
-addSlider(PAGE.combat, "Плавность аима",       1, 100, cfg.smooth,  function(v) cfg.smooth = v end)
-addSlider(PAGE.combat, "Упреждение (×0.01 c)", 0,  30, cfg.predict, function(v) cfg.predict = v end)
-addSlider(PAGE.combat, "Пауза выстрела (×0.1 c)", 3, 20, math.floor(cfg.shootDelay * 10),
+COMPAT.addSlider(PAGE.combat, "FOV захвата (px)",    50, 600, cfg.fov,     function(v) cfg.fov = v end)
+COMPAT.addSlider(PAGE.combat, "Плавность аима",       1, 100, cfg.smooth,  function(v) cfg.smooth = v end)
+COMPAT.addSlider(PAGE.combat, "Упреждение (×0.01 c)", 0,  30, cfg.predict, function(v) cfg.predict = v end)
+COMPAT.addSlider(PAGE.combat, "Пауза выстрела (×0.1 c)", 3, 20, math.floor(cfg.shootDelay * 10),
 function(v) cfg.shootDelay = v / 10 end)
-addSection(PAGE.farm, tr("Сначала монеты → затем пистолет и бой · Убийца → Kill Aura"))
-addSection(PAGE.farm, "Монеты")
-local setFarmUI = addToggle(PAGE.farm, "Авто-фарм монет", false, function(v)
+COMPAT.addSection(PAGE.farm, tr("Сначала монеты → затем пистолет и бой · Убийца → Kill Aura"))
+COMPAT.addSection(PAGE.farm, "Монеты")
+local setFarmUI = COMPAT.addToggle(PAGE.farm, "Авто-фарм монет", false, function(v)
 state.farm = v
 if v then
 startFarm()
@@ -2589,11 +2607,11 @@ else
 farmRunId += 1
 end
 end)
-addSection(PAGE.farm, "Авто-смерть")
-addToggle(PAGE.farm, "Умирать, когда монеты больше не собрать", cfg.autoDie, function(v) cfg.autoDie = v end)
-addSection(PAGE.farm, "Положение персонажа")
-addSection(PAGE.farm, "Фиксированная поза: X = 90° · Y = 0° · Z = 0°")
-addSection(PAGE.farm, "Смещение при сборе монеты")
+COMPAT.addSection(PAGE.farm, "Авто-смерть")
+COMPAT.addToggle(PAGE.farm, "Умирать, когда монеты больше не собрать", cfg.autoDie, function(v) cfg.autoDie = v end)
+COMPAT.addSection(PAGE.farm, "Положение персонажа")
+COMPAT.addSection(PAGE.farm, "Фиксированная поза: X = 90° · Y = 0° · Z = 0°")
+COMPAT.addSection(PAGE.farm, "Смещение при сборе монеты")
 local farmOffsetYButton, farmOffsetZButton
 local function refreshFarmOffsetButtons()
 if farmOffsetYButton then farmOffsetYButton.BackgroundColor3 = farmOffsetMode == "Y-4" and ACCENT or ITEM end
@@ -2602,34 +2620,34 @@ end
 local function chooseFarmOffset(mode)
 farmOffsetMode = mode
 refreshFarmOffsetButtons()
-setStatus(mode == "Z+4" and "Фарм: выбрано смещение Z = +4" or "Фарм: выбрано смещение Y = -4", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus(mode == "Z+4" and "Фарм: выбрано смещение Z = +4" or "Фарм: выбрано смещение Y = -4", Color3.fromRGB(74, 200, 140))
 end
-farmOffsetYButton = addButton(PAGE.farm, "⬇  Опускаться: Y = -4", function() chooseFarmOffset("Y-4") end, ITEM)
-farmOffsetZButton = addButton(PAGE.farm, "↗  Смещение: Z = +4", function() chooseFarmOffset("Z+4") end, ITEM)
+farmOffsetYButton = COMPAT.addButton(PAGE.farm, "⬇  Опускаться: Y = -4", function() chooseFarmOffset("Y-4") end, ITEM)
+farmOffsetZButton = COMPAT.addButton(PAGE.farm, "↗  Смещение: Z = +4", function() chooseFarmOffset("Z+4") end, ITEM)
 refreshFarmOffsetButtons()
-addSection(PAGE.farm, "После монет: автоматически беру GunDrop и лечу к убийце")
-addSection(PAGE.farm, "За убийцу: постоянная Kill Aura")
-addSection(PAGE.farm, "Скорость")
-addSlider(PAGE.farm, "Скорость перелёта", 15, 300, cfg.farmSpeed, function(v) cfg.farmSpeed = v end)
-addSection(PAGE.troll, "Медленный бег")
-local setTrollUI = addToggle(PAGE.troll, "«Медленный» бег на скорости 1000", false, function(v)
+COMPAT.addSection(PAGE.farm, "После монет: автоматически беру GunDrop и лечу к убийце")
+COMPAT.addSection(PAGE.farm, "За убийцу: постоянная Kill Aura")
+COMPAT.addSection(PAGE.farm, "Скорость")
+COMPAT.addSlider(PAGE.farm, "Скорость перелёта", 15, 300, cfg.farmSpeed, function(v) cfg.farmSpeed = v end)
+COMPAT.addSection(PAGE.troll, "Медленный бег")
+local setTrollUI = COMPAT.addToggle(PAGE.troll, "«Медленный» бег на скорости 1000", false, function(v)
 state.troll = v
 if not v then resetTroll() end
 end)
-addSlider(PAGE.troll, "Реальная скорость (WalkSpeed)", 16, 1000, cfg.trollSpeed, function(v) cfg.trollSpeed = v end)
-addSlider(PAGE.troll, "Скорость анимации ног (%)", 1, 1000000, cfg.trollAnim, function(v) cfg.trollAnim = v end)
-addSection(PAGE.anim, "Эмоции Roblox (R15 / R6 подбираются сами)")
+COMPAT.addSlider(PAGE.troll, "Реальная скорость (WalkSpeed)", 16, 1000, cfg.trollSpeed, function(v) cfg.trollSpeed = v end)
+COMPAT.addSlider(PAGE.troll, "Скорость анимации ног (%)", 1, 1000000, cfg.trollAnim, function(v) cfg.trollAnim = v end)
+COMPAT.addSection(PAGE.anim, "Эмоции Roblox (R15 / R6 подбираются сами)")
 for _, e in ipairs(EMOTES) do
-addButton(PAGE.anim, "🎭  " .. tr(e[1]), function()
-playAnim(isR15() and e[2] or e[3])
+COMPAT.addButton(PAGE.anim, "🎭  " .. tr(e[1]), function()
+COMPAT.playAnim(isR15() and e[2] or e[3])
 end)
 end
-addSlider(PAGE.anim, "Скорость (×0.1)", 1, 30, cfg.animSpeed, function(v)
+COMPAT.addSlider(PAGE.anim, "Скорость (×0.1)", 1, 30, cfg.animSpeed, function(v)
 cfg.animSpeed = v
 if animTrack then animTrack:AdjustSpeed(v / 10) end
 end)
-addButton(PAGE.anim, "⏹  Остановить анимацию", function() stopAnim() end, Color3.fromRGB(150, 60, 80))
-addSection(PAGE.anim, "Свой ID из каталога")
+COMPAT.addButton(PAGE.anim, "⏹  Остановить анимацию", function() COMPAT.stopAnim() end, Color3.fromRGB(150, 60, 80))
+COMPAT.addSection(PAGE.anim, "Свой ID из каталога")
 do
 local animBox = Instance.new("TextBox")
 animBox.Size = UDim2.new(1, 0, 0, 34)
@@ -2642,13 +2660,13 @@ animBox.ClearTextOnFocus = false
 animBox.Font = Enum.Font.Gotham
 animBox.TextSize = 13
 animBox.Parent = PAGE.anim
-corner(animBox, 8)
-addButton(PAGE.anim, "▶  Играть свой ID", function()
+COMPAT.corner(animBox, 8)
+COMPAT.addButton(PAGE.anim, "▶  Играть свой ID", function()
 local id = animBox.Text:match("%d+")
 if id then
-playAnim(id)
+COMPAT.playAnim(id)
 else
-setStatus("✖ Введи числовой ID анимации", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Введи числовой ID анимации", Color3.fromRGB(232, 176, 78))
 end
 end, ACCENT)
 end
@@ -2742,26 +2760,26 @@ label.TextStrokeColor3 = Color3.fromRGB(109, 57, 184)
 label.TextStrokeTransparency = 0.15
 label.Parent = billboard
 end
-addSection(PAGE.visual, "Godly визуал")
-addToggle(PAGE.visual, "Godly-визуал ножа (локально)", false, function(v)
+COMPAT.addSection(PAGE.visual, "Godly визуал")
+COMPAT.addToggle(PAGE.visual, "Godly-визуал ножа (локально)", false, function(v)
 state.godlyVisual = v
 if v then
 updateGodlyVisual()
-setStatus("✦ Godly-эффект включён только на твоём экране", Color3.fromRGB(255, 210, 115))
+COMPAT.setStatus("✦ Godly-эффект включён только на твоём экране", Color3.fromRGB(255, 210, 115))
 else
 clearGodlyVisual()
-setStatus("Godly-эффект выключен", nil)
+COMPAT.setStatus("Godly-эффект выключен", nil)
 end
 end)
-addSection(PAGE.visual, "ESP игроков")
-addToggle(PAGE.visual, "ESP ролей", false, function(v)
+COMPAT.addSection(PAGE.visual, "ESP игроков")
+COMPAT.addToggle(PAGE.visual, "ESP ролей", false, function(v)
 state.esp = v
 if not v then clearAllESP() end
 end)
-addToggle(PAGE.visual, "Подсветка (Highlight)", true, function(v) state.espHighlight = v end)
-addToggle(PAGE.visual, "Ник · роль · HP · дистанция", true, function(v) state.espNames = v end)
-addSection(PAGE.visual, "Предметы")
-addToggle(PAGE.visual, "ESP пистолета", false, function(v)
+COMPAT.addToggle(PAGE.visual, "Подсветка (Highlight)", true, function(v) state.espHighlight = v end)
+COMPAT.addToggle(PAGE.visual, "Ник · роль · HP · дистанция", true, function(v) state.espNames = v end)
+COMPAT.addSection(PAGE.visual, "Предметы")
+COMPAT.addToggle(PAGE.visual, "ESP пистолета", false, function(v)
 state.espGun = v
 if not v then
 local g = espFolder:FindFirstChild("GunESP")
@@ -2769,68 +2787,68 @@ if g then g:Destroy() end
 end
 end)
 -- Additional controls: 30 functional actions split across five tabs.
-addSection(PAGE.visual, "Coin_Server ESP")
-addToggle(PAGE.visual, "ESP монет Coin_Server", false, function(v)
+COMPAT.addSection(PAGE.visual, "Coin_Server ESP")
+COMPAT.addToggle(PAGE.visual, "ESP монет Coin_Server", false, function(v)
 state.coinESP = v
 if not v then FEATURE.clearCoinESP() else FEATURE.updateCoinESP() end
 end)
-addToggle(PAGE.visual, "Показывать дистанцию до монет", true, function(v)
+COMPAT.addToggle(PAGE.visual, "Показывать дистанцию до монет", true, function(v)
 state.coinEspDistance = v
 if state.coinESP then FEATURE.updateCoinESP() end
 end)
-addToggle(PAGE.visual, "Трейсеры ролей", false, function(v)
+COMPAT.addToggle(PAGE.visual, "Трейсеры ролей", false, function(v)
 state.roleTracers = v
 if not v then FEATURE.clearRoleTracers() else FEATURE.updateRoleTracers() end
 end)
-addToggle(PAGE.visual, "Круг FOV аимбота", false, function(v)
+COMPAT.addToggle(PAGE.visual, "Круг FOV аимбота", false, function(v)
 state.aimFovCircle = v
 FEATURE.updateAimCircle()
 end)
-addButton(PAGE.visual, "🔎  Сканировать Coin_Server", function()
+COMPAT.addButton(PAGE.visual, "🔎  Сканировать Coin_Server", function()
 local count, containers = 0, findCoinContainers()
 for _, container in ipairs(containers) do
 for _, coin in ipairs(container:GetDescendants()) do
 if coin:IsA("BasePart") and coin.Name == "Coin_Server" then count += 1 end
 end
 end
-setStatus("Coin_Server: " .. count .. " · контейнеров: " .. #containers, Color3.fromRGB(255, 210, 105))
+COMPAT.setStatus("Coin_Server: " .. count .. " · контейнеров: " .. #containers, Color3.fromRGB(255, 210, 105))
 if state.coinESP then FEATURE.updateCoinESP() end
 end, ACCENT)
-addButton(PAGE.visual, "✖  Очистить ESP монет", function()
+COMPAT.addButton(PAGE.visual, "✖  Очистить ESP монет", function()
 FEATURE.clearCoinESP()
 state.coinESP = false
 local control = REG.toggles["ESP монет Coin_Server"]
 if control then control.set(false, true) end
-setStatus("ESP монет очищен", nil)
+COMPAT.setStatus("ESP монет очищен", nil)
 end)
-addSection(PAGE.combat, "Дополнительное управление")
-addToggle(PAGE.combat, "Авто-экипировка ножа", false, function(v) state.autoKnife = v end)
-addToggle(PAGE.combat, "Авто-экипировка пистолета", false, function(v) state.autoEquipGun = v end)
-addToggle(PAGE.combat, "Kill Aura: только по убийце", false, function(v) state.killAuraOnlyMurderer = v end)
-addButton(PAGE.combat, "🔍  Найти роли игроков", function()
+COMPAT.addSection(PAGE.combat, "Дополнительное управление")
+COMPAT.addToggle(PAGE.combat, "Авто-экипировка ножа", false, function(v) state.autoKnife = v end)
+COMPAT.addToggle(PAGE.combat, "Авто-экипировка пистолета", false, function(v) state.autoEquipGun = v end)
+COMPAT.addToggle(PAGE.combat, "Kill Aura: только по убийце", false, function(v) state.killAuraOnlyMurderer = v end)
+COMPAT.addButton(PAGE.combat, "🔍  Найти роли игроков", function()
 local murderers, sheriffs = {}, {}
 for _, player in ipairs(Players:GetPlayers()) do
 if player ~= lp then
-local role = roleOf(player)
+local role = COMPAT.roleOf(player)
 if role == "Murderer" then table.insert(murderers, player.Name) end
 if role == "Sheriff" then table.insert(sheriffs, player.Name) end
 end
 end
-setStatus("M: " .. (#murderers > 0 and table.concat(murderers, ", ") or "—") .. " | S: " .. (#sheriffs > 0 and table.concat(sheriffs, ", ") or "—"), Color3.fromRGB(120, 200, 255))
+COMPAT.setStatus("M: " .. (#murderers > 0 and table.concat(murderers, ", ") or "—") .. " | S: " .. (#sheriffs > 0 and table.concat(sheriffs, ", ") or "—"), Color3.fromRGB(120, 200, 255))
 end)
-addButton(PAGE.combat, "🔪  Экипировать нож", function()
-if FEATURE.equipNamedTool("Knife") then setStatus("Нож экипирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нож не найден", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.combat, "🔪  Экипировать нож", function()
+if FEATURE.equipNamedTool("Knife") then COMPAT.setStatus("Нож экипирован", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Нож не найден", Color3.fromRGB(232, 176, 78)) end
 end, ACCENT)
-addButton(PAGE.combat, "🔫  Экипировать пистолет", function()
-if FEATURE.equipNamedTool("Gun") then setStatus("Пистолет экипирован", Color3.fromRGB(74, 200, 140)) else setStatus("Пистолет не найден", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.combat, "🔫  Экипировать пистолет", function()
+if FEATURE.equipNamedTool("Gun") then COMPAT.setStatus("Пистолет экипирован", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Пистолет не найден", Color3.fromRGB(232, 176, 78)) end
 end)
-addSection(PAGE.move, "Дополнительные функции")
-addToggle(PAGE.move, "Заморозить позицию", false, FEATURE.setFreezePosition)
-addToggle(PAGE.move, "Анти-сидение", false, function(v) state.antiSit = v end)
-addToggle(PAGE.move, "Низкая гравитация", false, FEATURE.setLowGravity)
-addToggle(PAGE.move, "Скрывать частицы и эффекты", false, FEATURE.setLocalEffectsHidden)
-addButton(PAGE.move, "↺  Сбросить скорость и прыжок", function()
-local hum = getHum()
+COMPAT.addSection(PAGE.move, "Дополнительные функции")
+COMPAT.addToggle(PAGE.move, "Заморозить позицию", false, FEATURE.setFreezePosition)
+COMPAT.addToggle(PAGE.move, "Анти-сидение", false, function(v) state.antiSit = v end)
+COMPAT.addToggle(PAGE.move, "Низкая гравитация", false, FEATURE.setLowGravity)
+COMPAT.addToggle(PAGE.move, "Скрывать частицы и эффекты", false, FEATURE.setLocalEffectsHidden)
+COMPAT.addButton(PAGE.move, "↺  Сбросить скорость и прыжок", function()
+local hum = COMPAT.getHum()
 if hum then hum.WalkSpeed = 16; hum.UseJumpPower = true; hum.JumpPower = 50 end
 cfg.walkSpeed, cfg.jumpPower = 16, 50
 state.speed, state.jump = false, false
@@ -2838,11 +2856,11 @@ local speedControl = REG.toggles["Своя скорость бега"]
 local jumpControl = REG.toggles["Своя высота прыжка"]
 if speedControl then speedControl.set(false, true) end
 if jumpControl then jumpControl.set(false, true) end
-setStatus("Скорость и прыжок сброшены", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Скорость и прыжок сброшены", Color3.fromRGB(74, 200, 140))
 end)
-addButton(PAGE.move, "⏹  Остановить перемещение", function()
-if state.fly then setFly(false); local c = REG.toggles["Флай (WASD · джойстик · ▲▼)"]; if c then c.set(false, true) end end
-if state.noclip then setNoclip(false); local c = REG.toggles["Ноклип"]; if c then c.set(false, true) end end
+COMPAT.addButton(PAGE.move, "⏹  Остановить перемещение", function()
+if state.fly then COMPAT.setFly(false); local c = REG.toggles["Флай (WASD · джойстик · ▲▼)"]; if c then c.set(false, true) end end
+if state.noclip then COMPAT.setNoclip(false); local c = REG.toggles["Ноклип"]; if c then c.set(false, true) end end
 if state.freezePosition then
 FEATURE.setFreezePosition(false)
 local freezeControl = REG.toggles["Заморозить позицию"]
@@ -2850,30 +2868,30 @@ if freezeControl then freezeControl.set(false, true) end
 end
 if state.speedGlitch then state.speedGlitch = false; local c = REG.toggles["Спид-глич (авто-прыжки)"]; if c then c.set(false, true) end end
 if state.troll then state.troll = false; resetTroll(); if setTrollUI then setTrollUI(false, true) end end
-local root = getHRP()
+local root = COMPAT.getHRP()
 if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
-setStatus("Перемещение остановлено", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("Перемещение остановлено", Color3.fromRGB(74, 200, 140))
 end, Color3.fromRGB(150, 60, 80))
-addSection(PAGE.fling, "Дополнительный флинг")
-addButton(PAGE.fling, "🎯  Флинг ближайшего игрока", function()
-safeFling(FEATURE.closestPlayer, "Ближайший игрок", setStatus)
+COMPAT.addSection(PAGE.fling, "Дополнительный флинг")
+COMPAT.addButton(PAGE.fling, "🎯  Флинг ближайшего игрока", function()
+safeFling(FEATURE.closestPlayer, "Ближайший игрок", COMPAT.setStatus)
 end, ACCENT)
-addButton(PAGE.fling, "🎲  Флинг случайного игрока", function()
+COMPAT.addButton(PAGE.fling, "🎲  Флинг случайного игрока", function()
 safeFling(function()
 local choices = {}
 for _, player in ipairs(Players:GetPlayers()) do
-if player ~= lp and getHRP(player) and getHum(player) and getHum(player).Health > 0 then table.insert(choices, player) end
+if player ~= lp and COMPAT.getHRP(player) and COMPAT.getHum(player) and COMPAT.getHum(player).Health > 0 then table.insert(choices, player) end
 end
 return #choices > 0 and choices[math.random(1, #choices)] or nil
-end, "Случайный игрок", setStatus)
+end, "Случайный игрок", COMPAT.setStatus)
 end)
-addButton(PAGE.fling, "❤️  Флинг игрока с малым HP", function()
-safeFling(function() return FEATURE.healthTarget(true) end, "Игрок с малым HP", setStatus)
+COMPAT.addButton(PAGE.fling, "❤️  Флинг игрока с малым HP", function()
+safeFling(function() return FEATURE.healthTarget(true) end, "Игрок с малым HP", COMPAT.setStatus)
 end)
-addButton(PAGE.fling, "💪  Флинг игрока с большим HP", function()
-safeFling(function() return FEATURE.healthTarget(false) end, "Игрок с большим HP", setStatus)
+COMPAT.addButton(PAGE.fling, "💪  Флинг игрока с большим HP", function()
+safeFling(function() return FEATURE.healthTarget(false) end, "Игрок с большим HP", COMPAT.setStatus)
 end)
-addToggle(PAGE.fling, "Луп-флинг случайных игроков", false, function(v)
+COMPAT.addToggle(PAGE.fling, "Луп-флинг случайных игроков", false, function(v)
 state.loopRandomFling = v
 if not v then return end
 task.spawn(function()
@@ -2881,16 +2899,16 @@ while state.loopRandomFling and not hubClosed do
 if not flinging then
 local choices = {}
 for _, player in ipairs(Players:GetPlayers()) do
-local hum = getHum(player)
-if player ~= lp and getHRP(player) and hum and hum.Health > 0 then table.insert(choices, player) end
+local hum = COMPAT.getHum(player)
+if player ~= lp and COMPAT.getHRP(player) and hum and hum.Health > 0 then table.insert(choices, player) end
 end
-if #choices > 0 then safeFling(function() return choices[math.random(1, #choices)] end, "Случайный игрок", setStatus) end
+if #choices > 0 then safeFling(function() return choices[math.random(1, #choices)] end, "Случайный игрок", COMPAT.setStatus) end
 end
 task.wait(math.max(cfg.flingTime + 0.25, 0.5))
 end
 end)
 end)
-addButton(PAGE.fling, "■  Остановить текущий флинг", function()
+COMPAT.addButton(PAGE.fling, "■  Остановить текущий флинг", function()
 if activeFlingStop then activeFlingStop() end
 state.flingBatchStop = true
 state.loopFling = false
@@ -2899,63 +2917,63 @@ local selectedLoop = REG.toggles["Луп-флинг выбранного"]
 local randomLoop = REG.toggles["Луп-флинг случайных игроков"]
 if selectedLoop then selectedLoop.set(false, true) end
 if randomLoop then randomLoop.set(false, true) end
-setStatus("Остановка флинга запрошена", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Остановка флинга запрошена", Color3.fromRGB(232, 176, 78))
 end, Color3.fromRGB(150, 60, 80))
-addSection(PAGE.misc, "Дополнительные инструменты")
-addButton(PAGE.misc, "↻  Перезайти в текущую игру", function()
+COMPAT.addSection(PAGE.misc, "Дополнительные инструменты")
+COMPAT.addButton(PAGE.misc, "↻  Перезайти в текущую игру", function()
 local ok, err = pcall(function()
 game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
 end)
-if not ok then setStatus("Не удалось перезайти: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
+if not ok then COMPAT.setStatus("Не удалось перезайти: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
 end)
-addButton(PAGE.misc, "📋  Скопировать UserId", function()
-if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(lp.UserId)); setStatus("UserId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.misc, "📋  Скопировать UserId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(lp.UserId)); COMPAT.setStatus("UserId скопирован", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
 end)
-addButton(PAGE.misc, "📋  Скопировать JobId", function()
-if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.JobId)); setStatus("JobId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.misc, "📋  Скопировать JobId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.JobId)); COMPAT.setStatus("JobId скопирован", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
 end)
-addButton(PAGE.misc, "📋  Скопировать PlaceId", function()
-if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.PlaceId)); setStatus("PlaceId скопирован", Color3.fromRGB(74, 200, 140)) else setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.misc, "📋  Скопировать PlaceId", function()
+if COMPAT.setclipboard then pcall(COMPAT.setclipboard, tostring(game.PlaceId)); COMPAT.setStatus("PlaceId скопирован", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Нет setclipboard в executor", Color3.fromRGB(232, 176, 78)) end
 end)
-addButton(PAGE.misc, "🎥  Сбросить камеру", function()
+COMPAT.addButton(PAGE.misc, "🎥  Сбросить камеру", function()
 local camera = workspace.CurrentCamera
-local hum = getHum()
-if camera and hum then camera.CameraType = Enum.CameraType.Custom; camera.CameraSubject = hum; setStatus("Камера сброшена", Color3.fromRGB(74, 200, 140)) end
+local hum = COMPAT.getHum()
+if camera and hum then camera.CameraType = Enum.CameraType.Custom; camera.CameraSubject = hum; COMPAT.setStatus("Камера сброшена", Color3.fromRGB(74, 200, 140)) end
 end)
-addButton(PAGE.misc, "💾  Сохранить настройки сейчас", function()
-if COMPAT.saveActive and COMPAT.saveActive() then setStatus("Настройки сохранены", Color3.fromRGB(74, 200, 140)) else setStatus("Сохранено только в памяти или нет writefile", Color3.fromRGB(232, 176, 78)) end
+COMPAT.addButton(PAGE.misc, "💾  Сохранить настройки сейчас", function()
+if COMPAT.saveActive and COMPAT.saveActive() then COMPAT.setStatus("Настройки сохранены", Color3.fromRGB(74, 200, 140)) else COMPAT.setStatus("Сохранено только в памяти или нет writefile", Color3.fromRGB(232, 176, 78)) end
 end, ACCENT)
-addSection(PAGE.move, "Перемещение")
-local setNoclipUI = addToggle(PAGE.move, "Ноклип", false, setNoclip)
-local setFlyUI = addToggle(PAGE.move, "Флай (WASD · джойстик · ▲▼)", false, setFly)
-addSlider(PAGE.move, "Скорость флая", 20, 200, cfg.flySpeed, function(v) cfg.flySpeed = v end)
-addToggle(PAGE.move, "Бесконечный прыжок", false, function(v) state.infJump = v end)
-local setSGUI = addToggle(PAGE.move, "Спид-глич (авто-прыжки)", false, function(v) state.speedGlitch = v end)
-addSlider(PAGE.move, "Скорость спид-глича", 20, 200, cfg.sgSpeed, function(v) cfg.sgSpeed = v end)
-addSection(PAGE.move, "Параметры персонажа")
-addToggle(PAGE.move, "Своя скорость бега", false, function(v)
+COMPAT.addSection(PAGE.move, "Перемещение")
+local setNoclipUI = COMPAT.addToggle(PAGE.move, "Ноклип", false, COMPAT.setNoclip)
+local setFlyUI = COMPAT.addToggle(PAGE.move, "Флай (WASD · джойстик · ▲▼)", false, COMPAT.setFly)
+COMPAT.addSlider(PAGE.move, "Скорость флая", 20, 200, cfg.flySpeed, function(v) cfg.flySpeed = v end)
+COMPAT.addToggle(PAGE.move, "Бесконечный прыжок", false, function(v) state.infJump = v end)
+local setSGUI = COMPAT.addToggle(PAGE.move, "Спид-глич (авто-прыжки)", false, function(v) state.speedGlitch = v end)
+COMPAT.addSlider(PAGE.move, "Скорость спид-глича", 20, 200, cfg.sgSpeed, function(v) cfg.sgSpeed = v end)
+COMPAT.addSection(PAGE.move, "Параметры персонажа")
+COMPAT.addToggle(PAGE.move, "Своя скорость бега", false, function(v)
 state.speed = v
-if not v then local h = getHum(); if h then h.WalkSpeed = 16 end end
+if not v then local h = COMPAT.getHum(); if h then h.WalkSpeed = 16 end end
 end)
-addSlider(PAGE.move, "WalkSpeed", 16, 120, cfg.walkSpeed, function(v) cfg.walkSpeed = v end)
-addToggle(PAGE.move, "Своя высота прыжка", false, function(v)
+COMPAT.addSlider(PAGE.move, "WalkSpeed", 16, 120, cfg.walkSpeed, function(v) cfg.walkSpeed = v end)
+COMPAT.addToggle(PAGE.move, "Своя высота прыжка", false, function(v)
 state.jump = v
-if not v then local h = getHum(); if h then h.JumpPower = 50 end end
+if not v then local h = COMPAT.getHum(); if h then h.JumpPower = 50 end end
 end)
-addSlider(PAGE.move, "JumpPower", 50, 200, cfg.jumpPower, function(v) cfg.jumpPower = v end)
-addSection(PAGE.fling, "Тач-флинг")
-local setTouchFlingUI = addToggle(PAGE.fling, "Тач-флинг (касайся игроков)", false, function(v)
+COMPAT.addSlider(PAGE.move, "JumpPower", 50, 200, cfg.jumpPower, function(v) cfg.jumpPower = v end)
+COMPAT.addSection(PAGE.fling, "Тач-флинг")
+local setTouchFlingUI = COMPAT.addToggle(PAGE.fling, "Тач-флинг (касайся игроков)", false, function(v)
 setTouchFling(v)
-setStatus(v and "✔ Тач-флинг включён — касайся игроков" or "Тач-флинг выключен",
+COMPAT.setStatus(v and "✔ Тач-флинг включён — касайся игроков" or "Тач-флинг выключен",
 v and Color3.fromRGB(74, 200, 140) or nil)
 end)
-addSection(PAGE.fling, "Быстрый флинг")
-addSlider(PAGE.fling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
+COMPAT.addSection(PAGE.fling, "Быстрый флинг")
+COMPAT.addSlider(PAGE.fling, "Длительность (×0.1 c)", 5, 40, math.floor(cfg.flingTime * 10),
 function(v) cfg.flingTime = v / 10 end)
-addSlider(PAGE.fling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
-addSlider(PAGE.fling, "Радиус обхода", 10, 45, math.floor((tonumber(cfg.flingRadius) or 1.8) * 10), function(v) cfg.flingRadius = v / 10 end)
-addSlider(PAGE.fling, "Подъём при вращении (×0.1)", 0, 30, math.floor((tonumber(cfg.flingLift) or 0.8) * 10), function(v) cfg.flingLift = v / 10 end)
-addSlider(PAGE.fling, "Скорость вращения (%)", 50, 180, math.floor((tonumber(cfg.flingOrbit) or 1) * 100), function(v) cfg.flingOrbit = v / 100 end)
+COMPAT.addSlider(PAGE.fling, "Сила флинга", 1, 50, cfg.flingPower, function(v) cfg.flingPower = v end)
+COMPAT.addSlider(PAGE.fling, "Радиус обхода", 10, 45, math.floor((tonumber(cfg.flingRadius) or 1.8) * 10), function(v) cfg.flingRadius = v / 10 end)
+COMPAT.addSlider(PAGE.fling, "Подъём при вращении (×0.1)", 0, 30, math.floor((tonumber(cfg.flingLift) or 0.8) * 10), function(v) cfg.flingLift = v / 10 end)
+COMPAT.addSlider(PAGE.fling, "Скорость вращения (%)", 50, 180, math.floor((tonumber(cfg.flingOrbit) or 1) * 100), function(v) cfg.flingOrbit = v / 100 end)
 do
 local flingInfo = Instance.new("TextLabel")
 flingInfo.Size = UDim2.new(1, 0, 0, 0)
@@ -2969,7 +2987,7 @@ flingInfo.TextWrapped = true
 flingInfo.TextXAlignment = Enum.TextXAlignment.Left
 flingInfo.Text = "Флинг использует локальную физику персонажа. Сервер MM2 может ограничивать или отменять такие импульсы; гарантировать отбрасывание другого игрока нельзя."
 flingInfo.Parent = PAGE.fling
-corner(flingInfo, 8)
+COMPAT.corner(flingInfo, 8)
 local flingInfoPadding = Instance.new("UIPadding")
 flingInfoPadding.PaddingTop = UDim.new(0, 8)
 flingInfoPadding.PaddingBottom = UDim.new(0, 8)
@@ -2977,14 +2995,14 @@ flingInfoPadding.PaddingLeft = UDim.new(0, 10)
 flingInfoPadding.PaddingRight = UDim.new(0, 10)
 flingInfoPadding.Parent = flingInfo
 end
-addButton(PAGE.fling, "🌀  Флинг шерифа", function()
-safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
+COMPAT.addButton(PAGE.fling, "🌀  Флинг шерифа", function()
+safeFling(function() return COMPAT.findByRole("Sheriff") end, "Шериф", COMPAT.setStatus)
 end)
-addButton(PAGE.fling, "🌀  Флинг убийцы", function()
-safeFling(function() return findByRole("Murderer") end, "Убийца", setStatus)
+COMPAT.addButton(PAGE.fling, "🌀  Флинг убийцы", function()
+safeFling(function() return COMPAT.findByRole("Murderer") end, "Убийца", COMPAT.setStatus)
 end)
-addButton(PAGE.fling, "💥  Флинг всех", function()
-if flinging then setStatus("Флинг уже выполняется", Color3.fromRGB(232, 176, 78)); return end
+COMPAT.addButton(PAGE.fling, "💥  Флинг всех", function()
+if flinging then COMPAT.setStatus("Флинг уже выполняется", Color3.fromRGB(232, 176, 78)); return end
 flinging = true
 state.loopFling = false
 state.loopRandomFling = false
@@ -2995,8 +3013,8 @@ local ok, err = xpcall(function()
 local roster = Players:GetPlayers()
 for _, player in ipairs(roster) do
 if hubClosed or state.flingBatchStop then break end
-if player ~= lp and player.Parent == Players and getHRP(player) and getHum(player) and getHum(player).Health > 0 then
-setStatus("Флинг → " .. player.Name, ACCENT)
+if player ~= lp and player.Parent == Players and COMPAT.getHRP(player) and COMPAT.getHum(player) and COMPAT.getHum(player).Health > 0 then
+COMPAT.setStatus("Флинг → " .. player.Name, ACCENT)
 local did = flingPlayer(player, cfg.flingTime)
 if did then completed += 1 end
 task.wait(0.12)
@@ -3007,12 +3025,12 @@ flinging = false
 state.flingBatchStop = false
 if not ok then activeFlingStop = nil end
 if not hubClosed then
-if ok then setStatus("✔ Завершено: " .. tostring(completed), Color3.fromRGB(74, 200, 140))
-else setStatus("Ошибка группового флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
+if ok then COMPAT.setStatus("✔ Завершено: " .. tostring(completed), Color3.fromRGB(74, 200, 140))
+else COMPAT.setStatus("Ошибка группового флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
 end
 end)
 end, Color3.fromRGB(150, 60, 80))
-addSection(PAGE.fling, "Выбрать игрока")
+COMPAT.addSection(PAGE.fling, "Выбрать игрока")
 local fl = {selected = nil, filter = "", cards = {}}
 do
 local search = Instance.new("TextBox")
@@ -3026,38 +3044,38 @@ search.ClearTextOnFocus = false
 search.Font = Enum.Font.Gotham
 search.TextSize = 13
 search.Parent = PAGE.fling
-corner(search, 8)
+COMPAT.corner(search, 8)
 search:GetPropertyChangedSignal("Text"):Connect(function()
 fl.filter = search.Text
 if fl.refresh then fl.refresh() end
 end)
 end
-addButton(PAGE.fling, "🎯  Флинг выбранного", function()
+COMPAT.addButton(PAGE.fling, "🎯  Флинг выбранного", function()
 local t = fl.selected
 if not (t and t.Parent) then
-setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
 return
 end
-safeFling(function() return t end, t.Name, setStatus)
+safeFling(function() return t end, t.Name, COMPAT.setStatus)
 end, ACCENT)
-fl.loopUI = addToggle(PAGE.fling, "Луп-флинг выбранного", false, function(v)
+fl.loopUI = COMPAT.addToggle(PAGE.fling, "Луп-флинг выбранного", false, function(v)
 state.loopFling = v
 if not v then return end
 if not (fl.selected and fl.selected.Parent) then
 state.loopFling = false
 fl.loopUI(false, true)
-setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Сначала выбери игрока в списке", Color3.fromRGB(232, 176, 78))
 return
 end
 task.spawn(function()
 while state.loopFling and not hubClosed do
 local t = fl.selected
-if t and t.Parent and getHRP(t) and not flinging then
+if t and t.Parent and COMPAT.getHRP(t) and not flinging then
 flinging = true
-setStatus("Флинг → " .. t.Name, ACCENT)
+COMPAT.setStatus("Флинг → " .. t.Name, ACCENT)
 local ok, err = pcall(flingPlayer, t, cfg.flingTime)
 flinging = false
-if not ok then setStatus("Ошибка флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
+if not ok then COMPAT.setStatus("Ошибка флинга: " .. tostring(err), Color3.fromRGB(228, 96, 106)) end
 end
 task.wait(0.35)
 end
@@ -3082,14 +3100,14 @@ for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and (q == "" or p.Name:lower():find(q, 1, true)
 or p.DisplayName:lower():find(q, 1, true)) then
 local isSel = fl.selected == p
-local role = roleOf(p)
+local role = COMPAT.roleOf(p)
 local card = Instance.new("TextButton")
 card.Size = UDim2.new(1, 0, 0, 46)
 card.BackgroundColor3 = ITEM
 card.Text = ""
 card.AutoButtonColor = false
 card.Parent = playerListFrame
-corner(card, 9)
+COMPAT.corner(card, 9)
 local cs = Instance.new("UIStroke")
 cs.Color = isSel and ACCENT or Color3.new(1, 1, 1)
 cs.Thickness = isSel and 1.6 or 1
@@ -3101,7 +3119,7 @@ av.Size = UDim2.new(0, 34, 0, 34)
 av.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=60&h=60"
 av.Parent = card
-corner(av, 17)
+COMPAT.corner(av, 17)
 local nm = Instance.new("TextLabel")
 nm.Position = UDim2.new(0, 48, 0, 6)
 nm.Size = UDim2.new(1, -140, 0, 18)
@@ -3134,9 +3152,9 @@ fb.TextSize = 12
 fb.TextColor3 = TEXT
 fb.Text = "🌀 " .. tr("Флинг")
 fb.Parent = card
-corner(fb, 7)
+COMPAT.corner(fb, 7)
 fb.MouseButton1Click:Connect(function()
-safeFling(function() return p end, p.Name, setStatus)
+safeFling(function() return p end, p.Name, COMPAT.setStatus)
 end)
 card.MouseButton1Click:Connect(function()
 fl.selected = (fl.selected == p) and nil or p
@@ -3152,7 +3170,7 @@ task.wait(1.5)
 if PAGE.fling.Visible and not hubClosed then
 for p, lbl in pairs(fl.cards) do
 if lbl.Parent and p.Parent then
-local role = roleOf(p)
+local role = COMPAT.roleOf(p)
 lbl.Text = "@" .. p.Name .. " · " .. role
 lbl.TextColor3 = ROLE_COLORS[role]
 end
@@ -3160,50 +3178,50 @@ end
 end
 end
 end)
-addButton(PAGE.fling, "↻  Обновить список игроков", refreshPlayers)
-keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
-keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
+COMPAT.addButton(PAGE.fling, "↻  Обновить список игроков", refreshPlayers)
+COMPAT.keepConnection(Players.PlayerAdded:Connect(function() task.wait(0.5); if not hubClosed then refreshPlayers() end end))
+COMPAT.keepConnection(Players.PlayerRemoving:Connect(function() task.wait(0.1); if not hubClosed then refreshPlayers() end end))
 refreshPlayers()
 end
-addSection(PAGE.misc, "Совместимость")
-addButton(PAGE.misc, "Проверить executor / API", function()
-setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
+COMPAT.addSection(PAGE.misc, "Совместимость")
+COMPAT.addButton(PAGE.misc, "Проверить executor / API", function()
+COMPAT.setStatus(COMPAT.report(), Color3.fromRGB(74, 200, 140))
 end, ACCENT)
-addSection(PAGE.misc, "Лоадер")
+COMPAT.addSection(PAGE.misc, "Лоадер")
 do
 local runBtn
 local busy = false
-runBtn = addButton(PAGE.misc, "▶  Запустить внешний лоадер", function()
+runBtn = COMPAT.addButton(PAGE.misc, "▶  Запустить внешний лоадер", function()
 if busy then return end
 if LOADER_URL == "" then
-setStatus("✖ Не указан LOADER_URL", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Не указан LOADER_URL", Color3.fromRGB(228, 96, 106))
 return
 end
 busy = true
 runBtn.Text = tr("Загрузка...")
 task.spawn(function()
-setStatus("1/3 Скачиваю лоадер...", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("1/3 Скачиваю лоадер...", Color3.fromRGB(232, 176, 78))
 local okGet, body = fetchWithTimeout(LOADER_URL, 15)
 if not okGet then
-setStatus("✖ Скачивание: " .. tostring(body), Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Скачивание: " .. tostring(body), Color3.fromRGB(228, 96, 106))
 runBtn.Text = tr("▶  Повторить"); busy = false; return
 end
 if not COMPAT.loadstring then
-setStatus("✖ Executor не поддерживает loadstring", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Executor не поддерживает loadstring", Color3.fromRGB(228, 96, 106))
 runBtn.Text = tr("▶  Повторить"); busy = false; return
 end
-setStatus("2/3 Компилирую (" .. #body .. " байт)...", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("2/3 Компилирую (" .. #body .. " байт)...", Color3.fromRGB(232, 176, 78))
 local chunk, err = COMPAT.loadstring(body)
 if not chunk then
-setStatus("✖ Компиляция: " .. tostring(err), Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Компиляция: " .. tostring(err), Color3.fromRGB(228, 96, 106))
 runBtn.Text = tr("▶  Повторить"); busy = false; return
 end
-setStatus("3/3 Лоадер запущен", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("3/3 Лоадер запущен", Color3.fromRGB(74, 200, 140))
 runBtn.Text = tr("✔  Запущено")
 task.spawn(function()
 local okRun, runErr = pcall(chunk)
 if not okRun then
-setStatus("✖ Лоадер: " .. tostring(runErr), Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Лоадер: " .. tostring(runErr), Color3.fromRGB(228, 96, 106))
 runBtn.Text = tr("▶  Повторить")
 end
 busy = false
@@ -3211,13 +3229,13 @@ end)
 end)
 end, ACCENT)
 end
-addSection(PAGE.misc, "Защита")
-local setAFUI = addToggle(PAGE.misc, "Анти-флинг", false, setAntiFling)
-addToggle(PAGE.misc, "Анти-кик (только клиентский)", false, setAntiKick)
-addToggle(PAGE.misc, "Анти-AFK", false, setAntiAfk)
-addSection(PAGE.misc, "Голосование")
-addToggle(PAGE.misc, "Авто-голосование", false, setAutoVote)
-addToggle(PAGE.misc, "Случайный вариант", false, function(v) cfg.voteRandom = v end)
+COMPAT.addSection(PAGE.misc, "Защита")
+local setAFUI = COMPAT.addToggle(PAGE.misc, "Анти-флинг", false, setAntiFling)
+COMPAT.addToggle(PAGE.misc, "Анти-кик (только клиентский)", false, setAntiKick)
+COMPAT.addToggle(PAGE.misc, "Анти-AFK", false, setAntiAfk)
+COMPAT.addSection(PAGE.misc, "Голосование")
+COMPAT.addToggle(PAGE.misc, "Авто-голосование", false, setAutoVote)
+COMPAT.addToggle(PAGE.misc, "Случайный вариант", false, function(v) cfg.voteRandom = v end)
 local voteBox = Instance.new("TextBox")
 voteBox.Size = UDim2.new(1, 0, 0, 34)
 voteBox.BackgroundColor3 = ITEM
@@ -3229,7 +3247,7 @@ voteBox.ClearTextOnFocus = false
 voteBox.Font = Enum.Font.Gotham
 voteBox.TextSize = 13
 voteBox.Parent = PAGE.misc
-corner(voteBox, 8)
+COMPAT.corner(voteBox, 8)
 voteBox.FocusLost:Connect(function()
 local words = {}
 for w in voteBox.Text:gmatch("[^,]+") do
@@ -3238,9 +3256,9 @@ if w ~= "" then table.insert(words, w) end
 end
 if #words > 0 then cfg.voteWords = words end
 end)
-addSection(PAGE.misc, "Отладка")
+COMPAT.addSection(PAGE.misc, "Отладка")
 local spyOn, oldNC = false, nil
-addToggle(PAGE.misc, "Шпион remote (вывод в F9)", false, function(v)
+COMPAT.addToggle(PAGE.misc, "Шпион remote (вывод в F9)", false, function(v)
 spyOn = v
 if v and COMPAT.hookmetamethod and COMPAT.getnamecallmethod and not oldNC then
 local old
@@ -3257,15 +3275,15 @@ if ok and type(result) == "function" then
 old, oldNC = result, result
 else
 spyOn = false
-setStatus("✖ Executor не смог установить remote-spy hook", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Executor не смог установить remote-spy hook", Color3.fromRGB(228, 96, 106))
 end
 elseif v then
 spyOn = false
-setStatus("✖ Executor не поддерживает remote-spy hook", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Executor не поддерживает remote-spy hook", Color3.fromRGB(228, 96, 106))
 end
 end)
-addSection(PAGE.misc, "Меню")
-addButton(PAGE.misc, "⛔  Выключить всё и закрыть", function()
+COMPAT.addSection(PAGE.misc, "Меню")
+COMPAT.addButton(PAGE.misc, "⛔  Выключить всё и закрыть", function()
 if shutdownHub then shutdownHub() end
 end, Color3.fromRGB(180, 55, 65))
 do
@@ -3274,9 +3292,9 @@ conns.main = RunService.Heartbeat:Connect(function(dt)
 if state.killAura and not flinging then killAuraTick() end
 if state.autoGun then autoGunTick() end
 if state.autoKnife or state.autoEquipGun then FEATURE.autoEquipTick() end
-if state.speedGlitch then speedGlitchTick() end
+if state.speedGlitch then COMPAT.speedGlitchTick() end
 if state.troll then trollTick() end
-local hum = getHum()
+local hum = COMPAT.getHum()
 if hum then
 if state.antiSit and hum.Sit then hum.Sit = false; pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
 if state.speed then hum.WalkSpeed = cfg.walkSpeed end
@@ -3307,7 +3325,7 @@ end)
 end
 conns.charAdded = lp.CharacterAdded:Connect(function()
 task.wait(1)
-if state.fly then setFly(true) end
+if state.fly then COMPAT.setFly(true) end
 end)
 local Lighting = game:GetService("Lighting")
 local blur = Instance.new("BlurEffect")
@@ -3321,13 +3339,13 @@ local desktopSideSize = 120
 local desktopContentX = 136
 local function baseScale()
 local vp = currentViewport()
-if phoneLayoutActive() then return math.clamp(cfg.uiScale / 100, 0.78, 1) end
+if COMPAT.phoneLayoutActive() then return math.clamp(cfg.uiScale / 100, 0.78, 1) end
 return math.clamp(math.min(vp.X / 600, vp.Y / 420), 0.5, 1) * (cfg.uiScale / 100)
 end
 local function applyResponsiveMenu()
 if hubClosed or not win or not win.Parent then return end
 local vp = currentViewport()
-local phone = phoneLayoutActive()
+local phone = COMPAT.phoneLayoutActive()
 win.AnchorPoint = Vector2.new(0.5, 0.5)
 win.Position = UDim2.fromScale(0.5, 0.5)
 if phone then
@@ -3381,7 +3399,7 @@ menuScale.Scale = baseScale()
 end
 end
 applyResponsiveMenu()
-keepConnection(RunService.RenderStepped:Connect(function()
+COMPAT.keepConnection(RunService.RenderStepped:Connect(function()
 local camera = workspace.CurrentCamera
 if camera and not hubClosed then
 local vp = camera.ViewportSize
@@ -3394,22 +3412,22 @@ end
 end
 end))
 menuScale.Scale = baseScale() * 0.88
-tween(menuScale, 0.35, {Scale = baseScale()})
+COMPAT.tween(menuScale, 0.35, {Scale = baseScale()})
 local hidden = false
 local function toggleMenu()
 if hubClosed then return end
 hidden = not hidden
 if hidden then
-tween(menuScale, 0.18, {Scale = baseScale() * 0.92})
-tween(blur, 0.18, {Size = 0})
+COMPAT.tween(menuScale, 0.18, {Scale = baseScale() * 0.92})
+COMPAT.tween(blur, 0.18, {Size = 0})
 task.delay(0.18, function()
 if hidden then win.Visible = false end
 end)
 else
 menuScale.Scale = baseScale() * 0.92
 win.Visible = true
-tween(menuScale, 0.2, {Scale = baseScale()})
-tween(blur, 0.2, {Size = cfg.blur})
+COMPAT.tween(menuScale, 0.2, {Scale = baseScale()})
+COMPAT.tween(blur, 0.2, {Size = cfg.blur})
 end
 end
 hideBtn.MouseButton1Click:Connect(toggleMenu)
@@ -3429,10 +3447,10 @@ toast.TextSize = TOUCH_DEVICE and 12 or 13
 toast.TextColor3 = TEXT
 toast.Visible = false
 toast.Parent = gui
-corner(toast, 10)
-stroke(toast, ACCENT, 1)
-local baseSetStatus, toastMark = setStatus, 0
-function setStatus(t, c)
+COMPAT.corner(toast, 10)
+COMPAT.stroke(toast, ACCENT, 1)
+local baseSetStatus, toastMark = COMPAT.setStatus, 0
+function COMPAT.setStatus(t, c)
 if hubClosed or not toast or not toast.Parent then return end
 baseSetStatus(t, c)
 toast.Text = tr(t)
@@ -3524,7 +3542,7 @@ or i.UserInputType == Enum.UserInputType.MouseButton1
 end
 REG.layout = function()
 local vp = currentViewport()
-local phone = phoneLayoutActive()
+local phone = COMPAT.phoneLayoutActive()
 local size = math.clamp(tonumber(cfg.dockSize) or 60, phone and 46 or 40, phone and 76 or 90)
 local gap = math.clamp(tonumber(cfg.dockGap) or 8, 4, 18)
 local margin = phone and 8 or 10
@@ -3572,7 +3590,7 @@ label.TextSize = phone and 9 or 10
 end
 end
 end
-keepConnection(UserInputService.InputChanged:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputChanged:Connect(function(i)
 local d = REG.drag
 if not d or not REG.dockEdit then return end
 if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
@@ -3586,7 +3604,7 @@ d.b.Position = UDim2.new(x / math.max(sz.X, 1), 0, y / math.max(sz.Y, 1), 0)
 end
 end
 end))
-keepConnection(UserInputService.InputEnded:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputEnded:Connect(function(i)
 local d = REG.drag
 if d and REG.isPress(i) then
 REG.drag = nil
@@ -3598,13 +3616,13 @@ end
 end))
 local function bindViewportCamera(camera)
 if not camera then return end
-keepConnection(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+COMPAT.keepConnection(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 if REG.layout then REG.layout() end
 if applyResponsiveMenu then applyResponsiveMenu() end
 end))
 end
 bindViewportCamera(workspace.CurrentCamera)
-keepConnection(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+COMPAT.keepConnection(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 bindViewportCamera(workspace.CurrentCamera)
 if REG.layout then REG.layout() end
 if applyResponsiveMenu then applyResponsiveMenu() end
@@ -3621,7 +3639,7 @@ b.Text = ""
 b.Visible = not (type(cfg.dockHidden) == "table" and cfg.dockHidden[label] == true)
 b.ZIndex = 31
 b.Parent = dock
-corner(b, 14)
+COMPAT.corner(b, 14)
 local s = Instance.new("UIStroke")
 s.Color = ACCENT
 s.Thickness = 2
@@ -3659,13 +3677,13 @@ dot.BackgroundTransparency = 1
 dot.BorderSizePixel = 0
 dot.ZIndex = 33
 dot.Parent = b
-corner(dot, 4)
+COMPAT.corner(dot, 4)
 b.InputBegan:Connect(function(i)
 if REG.dockEdit and REG.isPress(i) then
 REG.drag = {b = b, key = label, start = Vector2.new(i.Position.X, i.Position.Y),
 origin = b.AbsolutePosition - dock.AbsolutePosition, moved = false}
 if hint then
-setStatus(tr(label) .. " — " .. tr(hint), Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus(tr(label) .. " — " .. tr(hint), Color3.fromRGB(232, 176, 78))
 end
 end
 end)
@@ -3676,7 +3694,7 @@ if getOn and not quiet then
 task.defer(function()
 if hubClosed then return end
 local on = getOn()
-setStatus(tr(label) .. ": " .. (on and tr("ВКЛ") or tr("ВЫКЛ")),
+COMPAT.setStatus(tr(label) .. ": " .. (on and tr("ВКЛ") or tr("ВЫКЛ")),
 on and Color3.fromRGB(74, 200, 140) or nil)
 end)
 end
@@ -3703,22 +3721,22 @@ REG.editBtn = mobileButton("✥", "Двигать", function()
 REG.dockEdit = not REG.dockEdit
 REG.drag = nil
 if REG.dockEdit then
-setStatus("Режим перемещения: тащи кнопки пальцем, затем нажми ✥ ещё раз", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Режим перемещения: тащи кнопки пальцем, затем нажми ✥ ещё раз", Color3.fromRGB(232, 176, 78))
 else
 if COMPAT.saveActive then pcall(COMPAT.saveActive) end
-setStatus("✔ Положение кнопок сохранено", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Положение кнопок сохранено", Color3.fromRGB(74, 200, 140))
 end
 end, function() return REG.dockEdit end, false, "Режим перемещения кнопок", true)
 REG.editBtn:SetAttribute("always", true)
-mobileButton("🔫", "Взять пистолет", function() task.spawn(grabGunOnce) end, nil, true, "Подобрать выпавший пистолет шерифа")
-mobileButton("🎯", "Выстрел в убийцу", function() task.spawn(shootMurderer) end, nil, true, "Выстрелить в убийцу (нужен пистолет)")
+mobileButton("🔫", "Взять пистолет", function() task.spawn(COMPAT.grabGunOnce) end, nil, true, "Подобрать выпавший пистолет шерифа")
+mobileButton("🎯", "Выстрел в убийцу", function() task.spawn(COMPAT.shootMurderer) end, nil, true, "Выстрелить в убийцу (нужен пистолет)")
 mobileButton("💰", "Авто-фарм", function() setFarmUI(not state.farm) end,
 function() return state.farm end, true, "Собирать монеты автоматически")
 mobileButton("🌀", "Флинг убийцы", function()
-safeFling(function() return findByRole("Murderer") end, "Убийца", setStatus)
+safeFling(function() return COMPAT.findByRole("Murderer") end, "Убийца", COMPAT.setStatus)
 end, nil, true, "Отбросить убийцу")
 mobileButton("🌀", "Флинг шерифа", function()
-safeFling(function() return findByRole("Sheriff") end, "Шериф", setStatus)
+safeFling(function() return COMPAT.findByRole("Sheriff") end, "Шериф", COMPAT.setStatus)
 end, nil, true, "Отбросить шерифа")
 mobileButton("🌪", "Тач-флинг", function() setTouchFlingUI(not state.touchFling) end,
 function() return state.touchFling end, true, "Отбрасывает всех, кого касаешься")
@@ -3734,7 +3752,7 @@ mobileButton("🛡", "Анти-флинг", function() setAFUI(not state.antiFli
 function() return state.antiFling end, true, "Защита от чужого флинга")
 holdButton("▲", "Вверх", "flyUp", "Держи: лететь вверх")
 holdButton("▼", "Вниз", "flyDown", "Держи: лететь вниз")
-mobileButton("⏹", "Стоп анимации", function() stopAnim() end, nil, true, "Остановить эмоцию")
+mobileButton("⏹", "Стоп анимации", function() COMPAT.stopAnim() end, nil, true, "Остановить эмоцию")
 REG.layout()
 local openMenuButton
 do
@@ -3750,7 +3768,7 @@ openBtn.ScaleType = Enum.ScaleType.Fit
 openBtn.AutoButtonColor = false
 openBtn.ZIndex = 50
 openBtn.Parent = gui
-corner(openBtn, 22)
+COMPAT.corner(openBtn, 22)
 local openStroke = Instance.new("UIStroke")
 openStroke.Color = ACCENT
 openStroke.Thickness = 1.5
@@ -3771,7 +3789,7 @@ dragging, moved = true, false
 startMouse, startPos = i.Position, openBtn.AbsolutePosition
 end
 end)
-keepConnection(UserInputService.InputChanged:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputChanged:Connect(function(i)
 if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement
 or i.UserInputType == Enum.UserInputType.Touch) then
 local d = i.Position - startMouse
@@ -3785,7 +3803,7 @@ openBtn.Position = UDim2.fromOffset(x, y)
 end
 end
 end))
-keepConnection(UserInputService.InputEnded:Connect(function(i)
+COMPAT.keepConnection(UserInputService.InputEnded:Connect(function(i)
 if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1
 or i.UserInputType == Enum.UserInputType.Touch) then
 dragging = false
@@ -3808,15 +3826,15 @@ pcall(activeFlingStop)
 activeFlingStop = nil
 end
 if wasTroll then pcall(resetTroll) end
-local currentHum = getHum()
+local currentHum = COMPAT.getHum()
 if currentHum then
 currentHum.PlatformStand = false
 currentHum.WalkSpeed = 16
 currentHum.UseJumpPower = true
 currentHum.JumpPower = 50
 end
-pcall(setNoclip, false)
-pcall(cleanFly)
+pcall(COMPAT.setNoclip, false)
+pcall(COMPAT.cleanFly)
 pcall(clearAllESP)
 pcall(FEATURE.clearCoinESP)
 pcall(FEATURE.clearRoleTracers)
@@ -3825,7 +3843,7 @@ pcall(FEATURE.setLowGravity, false)
 pcall(FEATURE.setLocalEffectsHidden, false)
 pcall(clearGodlyVisual)
 pcall(restoreWalls, true)
-pcall(stopAnim)
+pcall(COMPAT.stopAnim)
 pcall(function() RunService:UnbindFromRenderStep("MM2Aim") end)
 for _, connection in pairs(conns) do
 if typeof(connection) == "RBXScriptConnection" then
@@ -3860,7 +3878,7 @@ if REG.layout then REG.layout() end
 end
 win:GetPropertyChangedSignal("Visible"):Connect(applyDock)
 applyDock()
-addToggle(PAGE.misc, "Экранные кнопки (☰ остаётся)", true, function(v)
+COMPAT.addToggle(PAGE.misc, "Экранные кнопки (☰ остаётся)", true, function(v)
 dockOn = v
 applyDock()
 end)
@@ -3902,7 +3920,7 @@ shine.BackgroundColor3 = Color3.new(1, 1, 1)
 shine.BorderSizePixel = 0
 shine.ZIndex = 0
 shine.Parent = win
-corner(shine, 12)
+COMPAT.corner(shine, 12)
 local shineGrad = Instance.new("UIGradient")
 shineGrad.Rotation = 90
 shineGrad.Transparency = NumberSequence.new(0.86, 1)
@@ -3940,8 +3958,8 @@ s.Parent = o
 end
 if isItem and (o:IsA("TextButton") or o:IsA("TextBox")) and not o:GetAttribute("glassHover") then
 o:SetAttribute("glassHover", true)
-o.MouseEnter:Connect(function() tween(o, 0.12, {BackgroundTransparency = base - 0.15}) end)
-o.MouseLeave:Connect(function() tween(o, 0.12, {BackgroundTransparency = base}) end)
+o.MouseEnter:Connect(function() COMPAT.tween(o, 0.12, {BackgroundTransparency = base - 0.15}) end)
+o.MouseLeave:Connect(function() COMPAT.tween(o, 0.12, {BackgroundTransparency = base}) end)
 end
 end
 for _, d in ipairs(win:GetDescendants()) do glassify(d) end
@@ -3971,65 +3989,65 @@ frames, fpsT = 0, now
 end
 end)
 end
-addSlider(PAGE.misc, "Размытие фона (стекло)", 0, 40, cfg.blur, function(v)
+COMPAT.addSlider(PAGE.misc, "Размытие фона (стекло)", 0, 40, cfg.blur, function(v)
 cfg.blur = v
 if not hidden then blur.Size = v end
 end)
-addSlider(PAGE.misc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
+COMPAT.addSlider(PAGE.misc, "Размер меню (%)", 50, 130, cfg.uiScale, function(v)
 cfg.uiScale = v
 applyResponsiveMenu()
 if not hidden then menuScale.Scale = baseScale() end
 end)
-addSlider(PAGE.misc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
+COMPAT.addSlider(PAGE.misc, "Прозрачность меню (%)", 0, 70, cfg.uiAlpha, function(v)
 cfg.uiAlpha = v
 win.BackgroundTransparency = v / 100
 end)
-addSlider(PAGE.misc, "Размер кнопок", 40, 90, cfg.dockSize, function(v)
+COMPAT.addSlider(PAGE.misc, "Размер кнопок", 40, 90, cfg.dockSize, function(v)
 cfg.dockSize = v
 if REG.layout then REG.layout() end
 end)
-addButton(PAGE.misc, "↺  Сбросить положение кнопок", function()
+COMPAT.addButton(PAGE.misc, "↺  Сбросить положение кнопок", function()
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
-setStatus("✔ Кнопки возвращены на место", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Кнопки возвращены на место", Color3.fromRGB(74, 200, 140))
 end)
 if TOUCH_DEVICE then
 PAGE.mobile = createTab("Телефон", "📱")
-addSection(PAGE.mobile, "Панель быстрого доступа")
-addSlider(PAGE.mobile, "Размер кнопок", 44, 80, cfg.dockSize, function(v)
+COMPAT.addSection(PAGE.mobile, "Панель быстрого доступа")
+COMPAT.addSlider(PAGE.mobile, "Размер кнопок", 44, 80, cfg.dockSize, function(v)
 cfg.dockSize = v
 if REG.layout then REG.layout() end
 end)
-addToggle(PAGE.mobile, "Компактные подписи кнопок", cfg.dockCompact, function(v)
+COMPAT.addToggle(PAGE.mobile, "Компактные подписи кнопок", cfg.dockCompact, function(v)
 cfg.dockCompact = v
 if REG.layout then REG.layout() end
 end)
-addSlider(PAGE.mobile, "Прозрачность кнопок", 0, 75, cfg.dockAlpha, function(v)
+COMPAT.addSlider(PAGE.mobile, "Прозрачность кнопок", 0, 75, cfg.dockAlpha, function(v)
 cfg.dockAlpha = v
 if REG.layout then REG.layout() end
 end)
-addSlider(PAGE.mobile, "Расстояние между кнопками", 4, 18, cfg.dockGap, function(v)
+COMPAT.addSlider(PAGE.mobile, "Расстояние между кнопками", 4, 18, cfg.dockGap, function(v)
 cfg.dockGap = v
 if REG.layout then REG.layout() end
 end)
-addButton(PAGE.mobile, "⇄  Перенести панель на другую сторону", function()
+COMPAT.addButton(PAGE.mobile, "⇄  Перенести панель на другую сторону", function()
 cfg.dockSide = string.upper(tostring(cfg.dockSide)) == "LEFT" and "RIGHT" or "LEFT"
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
-setStatus(cfg.dockSide == "LEFT" and "Панель расположена слева" or "Панель расположена справа", ACCENT)
+COMPAT.setStatus(cfg.dockSide == "LEFT" and "Панель расположена слева" or "Панель расположена справа", ACCENT)
 end, ACCENT)
-addButton(PAGE.mobile, "↺  Сбросить расположение панели", function()
+COMPAT.addButton(PAGE.mobile, "↺  Сбросить расположение панели", function()
 cfg.dockPos = {}
 if REG.layout then REG.layout() end
-setStatus("✔ Положение панели сброшено", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Положение панели сброшено", Color3.fromRGB(74, 200, 140))
 end)
-addSection(PAGE.mobile, "Удаление экранных кнопок")
+COMPAT.addSection(PAGE.mobile, "Удаление экранных кнопок")
 local managedDockControls = {}
 for _, item in ipairs(REG.dockButtons) do
 if item.btn and not item.btn:GetAttribute("always") then
 local controlLabel = "Показывать: " .. item.key
 local hidden = type(cfg.dockHidden) == "table" and cfg.dockHidden[item.key] == true
-managedDockControls[item.key] = addToggle(PAGE.mobile, controlLabel, not hidden, function(visible)
+managedDockControls[item.key] = COMPAT.addToggle(PAGE.mobile, controlLabel, not hidden, function(visible)
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 cfg.dockHidden[item.key] = not visible
 applyDock()
@@ -4037,7 +4055,7 @@ if COMPAT.saveActive then pcall(COMPAT.saveActive) end
 end)
 end
 end
-addButton(PAGE.mobile, "↺  Вернуть все экранные кнопки", function()
+COMPAT.addButton(PAGE.mobile, "↺  Вернуть все экранные кнопки", function()
 if type(cfg.dockHidden) ~= "table" then cfg.dockHidden = {} end
 for _, item in ipairs(REG.dockButtons) do
 if item.btn and not item.btn:GetAttribute("always") then
@@ -4047,13 +4065,13 @@ if control then control.set(true) end
 end
 end
 applyDock()
-setStatus("✔ Все экранные кнопки восстановлены", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Все экранные кнопки восстановлены", Color3.fromRGB(74, 200, 140))
 end, ACCENT)
-addSection(PAGE.mobile, "Размер и ориентация")
-addButton(PAGE.mobile, "⛶  Подогнать меню под экран", function()
+COMPAT.addSection(PAGE.mobile, "Размер и ориентация")
+COMPAT.addButton(PAGE.mobile, "⛶  Подогнать меню под экран", function()
 applyResponsiveMenu()
 if REG.layout then REG.layout() end
-setStatus("✔ Размер меню обновлён", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Размер меню обновлён", Color3.fromRGB(74, 200, 140))
 end, ACCENT)
 local mobileInfo = Instance.new("TextLabel")
 mobileInfo.Size = UDim2.new(1, 0, 0, 0)
@@ -4074,7 +4092,7 @@ mobileInfoPad.PaddingBottom = UDim.new(0, 10)
 mobileInfoPad.PaddingLeft = UDim.new(0, 12)
 mobileInfoPad.PaddingRight = UDim.new(0, 12)
 mobileInfoPad.Parent = mobileInfo
-corner(mobileInfo, 8)
+COMPAT.corner(mobileInfo, 8)
 end
 local GALLERY_URL = "https://kpdkdpeekpep-sketch.github.io/-/"
 local GRADIENTS = {
@@ -4101,7 +4119,7 @@ bgImg.ImageTransparency = cfg.bgAlpha / 100
 bgImg.ZIndex = 0
 bgImg.Visible = false
 bgImg.Parent = win
-corner(bgImg, 12)
+COMPAT.corner(bgImg, 12)
 local function setBgImage(asset)
 bgImg.Image = asset or ""
 bgImg.Visible = asset ~= nil
@@ -4131,14 +4149,14 @@ if not aok or not asset then return nil, "getcustomasset не сработал" 
 return asset
 end
 local function applyUrl(url)
-setStatus("Скачиваю фон...", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Скачиваю фон...", Color3.fromRGB(232, 176, 78))
 local asset, err = downloadAsset(url)
 if asset then
 setBgImage(asset)
 cfg.bgUrl = url
-setStatus("✔ Фон установлен", Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Фон установлен", Color3.fromRGB(74, 200, 140))
 else
-setStatus("✖ Фон: " .. tostring(err), Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Фон: " .. tostring(err), Color3.fromRGB(228, 96, 106))
 end
 end
 local function resolveUrl(u)
@@ -4157,10 +4175,10 @@ galleryFrame.BackgroundTransparency = 1
 local gLayout = Instance.new("UIListLayout", galleryFrame)
 gLayout.Padding = UDim.new(0, 4)
 local function scanGallery()
-setStatus("Ищу фоны на сайте...", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("Ищу фоны на сайте...", Color3.fromRGB(232, 176, 78))
 local ok, html = fetchWithTimeout(GALLERY_URL, 15)
 if not ok then
-setStatus("✖ Сайт: " .. tostring(html), Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Сайт: " .. tostring(html), Color3.fromRGB(228, 96, 106))
 return
 end
 local corpus, n = {html}, 0
@@ -4186,28 +4204,28 @@ for _, c in ipairs(galleryFrame:GetChildren()) do
 if c:IsA("TextButton") then c:Destroy() end
 end
 if #urls == 0 then
-setStatus("✖ На сайте нет ссылок на PNG/JPG — вставь ссылку вручную", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ На сайте нет ссылок на PNG/JPG — вставь ссылку вручную", Color3.fromRGB(232, 176, 78))
 return
 end
 for i, u in ipairs(urls) do
-addButton(galleryFrame, tr("🖼  Фон ") .. i, function() task.spawn(applyUrl, u) end)
+COMPAT.addButton(galleryFrame, tr("🖼  Фон ") .. i, function() task.spawn(applyUrl, u) end)
 end
-setStatus("✔ Найдено фонов: " .. #urls, Color3.fromRGB(74, 200, 140))
+COMPAT.setStatus("✔ Найдено фонов: " .. #urls, Color3.fromRGB(74, 200, 140))
 end
-addSection(PAGE.bg, "Градиенты")
+COMPAT.addSection(PAGE.bg, "Градиенты")
 for i, g in ipairs(GRADIENTS) do
-addButton(PAGE.bg, "🎨  " .. tr(g[1]), function() applyGradient(i) end)
+COMPAT.addButton(PAGE.bg, "🎨  " .. tr(g[1]), function() applyGradient(i) end)
 end
-addSection(PAGE.bg, "Картинка")
-addSlider(PAGE.bg, "Прозрачность картинки (%)", 5, 95, cfg.bgAlpha, function(v)
+COMPAT.addSection(PAGE.bg, "Картинка")
+COMPAT.addSlider(PAGE.bg, "Прозрачность картинки (%)", 5, 95, cfg.bgAlpha, function(v)
 cfg.bgAlpha = v
 bgImg.ImageTransparency = v / 100
 end)
-addButton(PAGE.bg, "✖  Убрать картинку", function() setBgImage(nil) end, Color3.fromRGB(150, 60, 80))
-addSection(PAGE.bg, "Галерея с сайта")
-addButton(PAGE.bg, "🔄  Найти фоны на сайте", function() task.spawn(scanGallery) end, ACCENT)
+COMPAT.addButton(PAGE.bg, "✖  Убрать картинку", function() setBgImage(nil) end, Color3.fromRGB(150, 60, 80))
+COMPAT.addSection(PAGE.bg, "Галерея с сайта")
+COMPAT.addButton(PAGE.bg, "🔄  Найти фоны на сайте", function() task.spawn(scanGallery) end, ACCENT)
 galleryFrame.Parent = PAGE.bg
-addSection(PAGE.bg, "Своя ссылка")
+COMPAT.addSection(PAGE.bg, "Своя ссылка")
 do
 local bgBox = Instance.new("TextBox")
 bgBox.Size = UDim2.new(1, 0, 0, 34)
@@ -4221,21 +4239,21 @@ bgBox.TextTruncate = Enum.TextTruncate.AtEnd
 bgBox.Font = Enum.Font.Gotham
 bgBox.TextSize = 13
 bgBox.Parent = PAGE.bg
-corner(bgBox, 8)
-addButton(PAGE.bg, "▶  Поставить фон", function()
+COMPAT.corner(bgBox, 8)
+COMPAT.addButton(PAGE.bg, "▶  Поставить фон", function()
 if bgBox.Text:find("^https?://") then
 task.spawn(applyUrl, bgBox.Text)
 else
-setStatus("✖ Вставь ссылку, начинающуюся с http", Color3.fromRGB(232, 176, 78))
+COMPAT.setStatus("✖ Вставь ссылку, начинающуюся с http", Color3.fromRGB(232, 176, 78))
 end
 end, ACCENT)
 end
-addSection(PAGE.misc, "Настройки")
-addButton(PAGE.misc, "💾  Сохранить настройки", function()
-if (COMPAT.saveActive and COMPAT.saveActive()) or saveSettings() then
-setStatus("✔ Настройки сохранены", Color3.fromRGB(74, 200, 140))
+COMPAT.addSection(PAGE.misc, "Настройки")
+COMPAT.addButton(PAGE.misc, "💾  Сохранить настройки", function()
+if (COMPAT.saveActive and COMPAT.saveActive()) or COMPAT.saveSettings() then
+COMPAT.setStatus("✔ Настройки сохранены", Color3.fromRGB(74, 200, 140))
 else
-setStatus("✖ Executor не поддерживает writefile", Color3.fromRGB(228, 96, 106))
+COMPAT.setStatus("✖ Executor не поддерживает writefile", Color3.fromRGB(228, 96, 106))
 end
 end)
 local function setupConfigs()
@@ -4399,7 +4417,7 @@ local ok = saveConfig(meta.last, true)
 return ok
 end
 PAGE.cfg = createTab("Конфиги", "💾")
-addSection(PAGE.cfg, "Совместимость")
+COMPAT.addSection(PAGE.cfg, "Совместимость")
 local function esc(s) return (tostring(s):gsub("[<>&]", "")) end
 local function mark(ok)
 return ok and "<font color='#50e696'>✔</font>" or "<font color='#e4606a'>✖</font>"
@@ -4428,7 +4446,7 @@ card.Size = UDim2.new(1, 0, 0, 0)
 card.AutomaticSize = Enum.AutomaticSize.Y
 card.BackgroundColor3 = ITEM
 card.Parent = PAGE.cfg
-corner(card, 8)
+COMPAT.corner(card, 8)
 local cpad = Instance.new("UIPadding", card)
 cpad.PaddingTop, cpad.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
 cpad.PaddingLeft, cpad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
@@ -4445,9 +4463,9 @@ clbl.TextXAlignment = Enum.TextXAlignment.Left
 clbl.TextYAlignment = Enum.TextYAlignment.Top
 clbl.Text = table.concat(lines, "\n")
 clbl.Parent = card
-addSection(PAGE.cfg, "Сохранение")
+COMPAT.addSection(PAGE.cfg, "Сохранение")
 local function metaToggle(text, key)
-addToggle(PAGE.cfg, text, meta[key], function(v)
+COMPAT.addToggle(PAGE.cfg, text, meta[key], function(v)
 meta[key] = v
 saveMeta()
 end)
@@ -4456,7 +4474,7 @@ end
 metaToggle("Автосохранение (каждые 12 с)", "autosave")
 metaToggle("Автозагрузка последнего конфига", "autoload")
 metaToggle("Загружать состояние тумблеров", "restoreToggles")
-addSection(PAGE.cfg, "Мои конфиги")
+COMPAT.addSection(PAGE.cfg, "Мои конфиги")
 local nameBox = Instance.new("TextBox")
 nameBox.Size = UDim2.new(1, 0, 0, 34)
 nameBox.BackgroundColor3 = ITEM
@@ -4468,7 +4486,7 @@ nameBox.ClearTextOnFocus = false
 nameBox.Font = Enum.Font.Gotham
 nameBox.TextSize = 13
 nameBox.Parent = PAGE.cfg
-corner(nameBox, 8)
+COMPAT.corner(nameBox, 8)
 local listFrame = Instance.new("Frame")
 local refreshList
 local function newBtn(parent, text, pos, size, color)
@@ -4480,22 +4498,22 @@ b.TextSize = 12
 b.TextColor3 = TEXT
 b.Text = text
 b.Parent = parent
-corner(b, 7)
+COMPAT.corner(b, 7)
 return b
 end
-addButton(PAGE.cfg, "💾  Сохранить конфиг", function()
+COMPAT.addButton(PAGE.cfg, "💾  Сохранить конфиг", function()
 local name = sanitize(nameBox.Text)
 if name == "" then
-setStatus("✖ Введи название конфига", AMBER)
+COMPAT.setStatus("✖ Введи название конфига", AMBER)
 return
 end
 local ok, disk = saveConfig(name)
 if not ok then
-setStatus("✖ Введи название конфига", AMBER)
+COMPAT.setStatus("✖ Введи название конфига", AMBER)
 elseif disk then
-setStatus("✔ Конфиг сохранён: " .. name, GREEN)
+COMPAT.setStatus("✔ Конфиг сохранён: " .. name, GREEN)
 else
-setStatus("⚠ Сохранено только в памяти (нет writefile): " .. name, AMBER)
+COMPAT.setStatus("⚠ Сохранено только в памяти (нет writefile): " .. name, AMBER)
 end
 refreshList()
 end, ACCENT)
@@ -4514,7 +4532,7 @@ local row = Instance.new("Frame")
 row.Size = UDim2.new(1, 0, 0, 36)
 row.BackgroundColor3 = ITEM
 row.Parent = listFrame
-corner(row, 8)
+COMPAT.corner(row, 8)
 local active = n == meta.last
 local nl = Instance.new("TextLabel")
 nl.Position = UDim2.new(0, 12, 0, 0)
@@ -4532,9 +4550,9 @@ local db = newBtn(row, "✕", UDim2.new(1, -34, 0.5, -13), UDim2.new(0, 28, 0, 2
 lb.MouseButton1Click:Connect(function()
 if loadConfig(n) then
 nameBox.Text = n
-setStatus("✔ Конфиг загружен: " .. n, GREEN)
+COMPAT.setStatus("✔ Конфиг загружен: " .. n, GREEN)
 else
-setStatus("✖ Конфиг не найден: " .. n, AMBER)
+COMPAT.setStatus("✖ Конфиг не найден: " .. n, AMBER)
 end
 refreshList()
 end)
@@ -4550,22 +4568,22 @@ end)
 return
 end
 deleteConfig(n)
-setStatus("✔ Конфиг удалён: " .. n, GREEN)
+COMPAT.setStatus("✔ Конфиг удалён: " .. n, GREEN)
 refreshList()
 end)
 end
 end
-addSection(PAGE.cfg, "Обмен")
-addButton(PAGE.cfg, "📋  Скопировать текущий конфиг", function()
+COMPAT.addSection(PAGE.cfg, "Обмен")
+COMPAT.addButton(PAGE.cfg, "📋  Скопировать текущий конфиг", function()
 if not COMPAT.setclipboard then
-setStatus("✖ В executor нет setclipboard", RED)
+COMPAT.setStatus("✖ В executor нет setclipboard", RED)
 return
 end
 local text = jencode(snapshot())
 if text and pcall(COMPAT.setclipboard, text) then
-setStatus("✔ Скопировано в буфер обмена", GREEN)
+COMPAT.setStatus("✔ Скопировано в буфер обмена", GREEN)
 else
-setStatus("✖ В executor нет setclipboard", RED)
+COMPAT.setStatus("✖ В executor нет setclipboard", RED)
 end
 end)
 local importBox = Instance.new("TextBox")
@@ -4580,11 +4598,11 @@ importBox.TextTruncate = Enum.TextTruncate.AtEnd
 importBox.Font = Enum.Font.Gotham
 importBox.TextSize = 13
 importBox.Parent = PAGE.cfg
-corner(importBox, 8)
-addButton(PAGE.cfg, "📥  Импортировать из поля", function()
+COMPAT.corner(importBox, 8)
+COMPAT.addButton(PAGE.cfg, "📥  Импортировать из поля", function()
 local data = jdecode(importBox.Text)
 if not data or type(data.cfg) ~= "table" then
-setStatus("✖ Некорректный JSON конфига", RED)
+COMPAT.setStatus("✖ Некорректный JSON конфига", RED)
 return
 end
 data.cfg.bgUrl = nil
@@ -4594,7 +4612,7 @@ applyConfig(data, true, true)
 saveConfig(name)
 importBox.Text = ""
 refreshList()
-setStatus("✔ Импортировано: " .. name, GREEN)
+COMPAT.setStatus("✔ Импортировано: " .. name, GREEN)
 end, ACCENT)
 if meta.autoload and COMPAT.fsRead(cfgFile(meta.last)) then
 loadConfig(meta.last, true)
@@ -4639,7 +4657,7 @@ hideBtn.Visible = true
 closeBtn.Visible = true
 side.Visible = true
 content.Visible = true
-REG.statusPill.Visible = true
+if REG.statusPill then REG.statusPill.Visible = true end
 for _, object in ipairs(win:GetDescendants()) do
 if object:IsA("GuiObject") then
 if object.Name == "Shine" or object.Name == "Bg" then
